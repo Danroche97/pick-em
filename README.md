@@ -46,6 +46,7 @@ A pick is "TEAM -3.5" / "TEAM +3.5" (against the spread) or "TEAM ML" / just "TE
 - `adjustments` in `config.json` changes a week's total by hand, e.g. to keep the sheet's call on a disputed pick:
   `{"week": 8, "name": "Jerry", "pts": -4, "note": "Kept the sheet's score"}`
 - `NODE_USE_ENV_PROXY=1 node tools/import-sheet.mjs` refreshes `data/2026.json` from the sheet and ESPN (the archive and the read-only fallback). It never saves a pick for a game that hasn't kicked off.
+- `data/schedule.json` (every kickoff, from ESPN) is refreshed daily by the **Update schedule** Action. The sheet's script uses it as a backup when Google can't reach ESPN.
 - `node tools/audit.mjs [--colors]` checks the sheet's hand scoring against the app's: mistyped results, picks with the wrong sign, more than one bold pick in a week, and every total that differs.
 - `node tests/scoring.test.js` runs the scoring tests.
 - Bump `VERSION` in `sw.js` whenever the app's code changes.

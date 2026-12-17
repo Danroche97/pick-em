@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// Writes data/schedule.json: every game's kickoff for the season (regular season and playoffs) from ESPN.
+// The sheet's Apps Script uses it as a backup when it can't reach ESPN itself, to know when each game
+// kicks off (picks lock and become visible then). The "Update schedule" Action runs this daily.
+//
+//   NODE_USE_ENV_PROXY=1 node tools/schedule.mjs [--season 2026]
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import S from '../scoring.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CFG = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
+const args = process.argv.slice(2), i = args.indexOf('--season'), season = i >= 0 ? +args[i + 1] : CFG.season;
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
+
+const jobs = [...Array(18)].map((_, k) => ({week: k + 1, url: `${ESPN}?dates=${season}&seasontype=2&week=${k + 1}`}))
+  .concat([1, 2, 3, 5].map(w => ({week: 19, url: `${ESPN}?dates=${season}&seasontype=3&week=${w}`})));
+const games = [];
+for (const j of jobs){
+  const r = await fetch(j.url);
+  if (!r.ok) throw new Error(`${r.status} ${j.url}`);
+  for (const e of (await r.json()).events || []){
+    const c = e.competitions[0], a = c.competitors.find(x => x.homeAway === 'away'), h = c.competitors.find(x => x.homeAway === 'home');
+    games.push({week: j.week, away: S.team(a.team.abbreviation), home: S.team(h.team.abbreviation), kickoff: e.date});
+  }
+}
+if (games.length < 200) throw new Error(`Only ${games.length} games found; not overwriting the schedule`);
+const file = path.join(ROOT, 'data', 'schedule.json');
+const next = {season, games};
+const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+if (old && JSON.stringify({season: old.season, games: old.games}) === JSON.stringify(next)) { console.log('Schedule unchanged'); process.exit(0); }
+fs.writeFileSync(file, JSON.stringify({...next, updated: new Date().toISOString()}) + '\n');
+console.log(`Wrote data/schedule.json: ${games.length} games`);
