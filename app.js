@@ -49,6 +49,7 @@ async function load(fresh){
       } catch (e) { console.warn('Apps Script', e); toast('Couldn\'t reach the server. Showing the last saved copy.'); }
     }
     loadSeeds(); loadFpi();
+    if (!S.sched) getJSON('data/schedule.json').then(j => { S.sched = j.games; if (/^#(picks|weeks|commish)|^$/.test(location.hash)) render(); }).catch(() => {});
   } catch (e) {
     console.error(e); $('#view').innerHTML = `<p class="empty">Couldn't load: ${esc(e.message)}</p>`;
   } finally {
@@ -255,7 +256,7 @@ function viewPicks(arg){
   if (!S.me) h += `<div class="card notice"><b>Who are you?</b><p class="small">Pick your name to make picks. Everyone's picks show up once each game kicks off.</p><a class="btn" href="#me">Pick my name</a></div>`;
   else if (S.live && !S.pin) h += `<div class="card notice"><b>Enter your PIN</b><p class="small">Your PIN keeps your picks yours.</p><a class="btn" href="#me">Enter PIN</a></div>`;
   if (!S.live) h += `<p class="small mute">Can't reach the server right now, so picks can't be saved. This is the last saved copy.</p>`;
-  if (!w || !w.games?.length) return h + `<p class="empty">No lines for ${wk > 18 ? 'the playoffs' : 'Week ' + wk} yet. ${nextPost()}</p>`;
+  if (!w || !w.games?.length) return h + `<p class="empty">No lines for ${wk > 18 ? 'the playoffs' : 'Week ' + wk} yet. ${nextPost(wk)}</p>`;
   const open = w.games.filter(g => !g.started).length;
   h += `<div class="weekhead"><h2>${esc(w.label || 'Week ' + wk)}</h2><span class="mute small">${open ? `${open} game${open > 1 ? 's' : ''} still open · picks lock at kickoff` : 'All games locked'}</span></div>`;
   h += weekLine(w);
@@ -266,11 +267,15 @@ function viewPicks(arg){
   });
   return h;
 }
-// when the next lines post (every Wednesday at noon ET)
-function nextPost(){
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false}).formatToParts(new Date()).map(x => [x.type, x.value]));
-  if (p.weekday === 'Wed') return +p.hour < 12 ? 'They post today at noon ET.' : 'They post at noon ET on Wednesday, so they should be up any minute. Tap ↻ to check.';
-  return 'They post Wednesday at noon ET.';
+// when a week's lines post: Wednesday at noon ET, or 24 hours before kickoff in a week that starts on a Wednesday
+function nextPost(wk){
+  const ks = (S.sched || []).filter(g => g.week === wk).map(g => g.kickoff).sort();
+  if (!ks.length) return 'They post Wednesday at noon ET.';
+  const at = Sc.postAt(ks[0]);
+  if (Date.now() >= at) return 'They should be up any minute. Tap ↻ to check.';
+  const f = o => at.toLocaleString('en-US', {timeZone: 'America/New_York', ...o});
+  const time = f({hour: 'numeric', minute: '2-digit'}).replace(':00', ''), early = at.getTime() === Date.parse(ks[0]) - 864e5;
+  return `They post ${f({weekday: 'long', month: 'short', day: 'numeric'})} at ${time === '12 PM' ? 'noon' : time} ET${early ? ', 24 hours before the first kickoff' : ''}.`;
 }
 function weekLine(w){
   if (!S.me) return '';
@@ -319,7 +324,7 @@ function everyone(w, i){
 function viewWeeks(arg){
   const wk = +arg || currentWeek(), w = S.weeks.find(x => x.week === wk);
   let h = weekNav('weeks', wk);
-  if (!w || !w.games?.length) return h + `<p class="empty">No lines for this week yet. ${nextPost()}</p>`;
+  if (!w || !w.games?.length) return h + `<p class="empty">No lines for this week yet. ${nextPost(wk)}</p>`;
   const ns = names(), sc = Object.fromEntries(ns.map(n => [n, weekScore(w, n)]));
   const hi = Math.max(...ns.map(n => sc[n].total)), fin = w.games.every(g => g.final);
   h += `<div class="weekhead"><h2>${esc(w.label || 'Week ' + wk)}</h2><span class="small mute">Red = underdog won · blue = covered · yellow = favorite won · 🔒 = mortal lock</span></div>
@@ -493,7 +498,7 @@ function viewSurvivor(){
 function viewRules(){
   const P = Sc.POINTS;
   return `<h2>How it works</h2>
-  <div class="card"><h3>Picks</h3><p>Every Wednesday at noon ET the app posts a line for each game: ESPN's line (DraftKings) at that moment. Lines don't move after that.</p>
+  <div class="card"><h3>Picks</h3><p>Every Wednesday at noon ET the app posts a line for each game: ESPN's line (DraftKings) at that moment. In a week that starts with a Wednesday game, all of that week's lines post 24 hours before that first kickoff instead. Lines don't move after that.</p>
   <p>For each game, pick one:</p><ul><li><b>A side against the spread</b>, like <i>SEA -3.5</i> or <i>NE +3.5</i>. Right if that team covers.</li>
   <li><b>A team straight up</b> (<i>ML</i>). Right if that team wins. Riskier on the underdog, so it pays more.</li></ul>
   <p>You can change a pick until that game kicks off. After kickoff it's locked. <b>No pick by kickoff is an automatic L.</b></p>
@@ -512,7 +517,7 @@ function viewRules(){
   <div class="card"><h3>Playoffs</h3><p>Same picks and points, one round at a time. One mortal lock per round.</p></div>
   <div class="card"><h3>Survivor</h3><p>Pick one team to win each week. Lose, or miss a week, and you're out. You can use each team only once.</p>
   <p>If everyone still alive loses in the same week, that week is skipped and nobody's out. The teams picked that week are still used up.</p></div>
-  <div class="card"><h3>Lines</h3><p>Lines post on their own every Wednesday at noon ET for that week's games. If ESPN has no line on a game at noon, it gets one as soon as ESPN posts it, before kickoff. A line never changes once it's posted, unless the commish fixes a mistake before that game kicks off.</p>
+  <div class="card"><h3>Lines</h3><p>Lines post on their own every Wednesday at noon ET for that week's games (or 24 hours before the first kickoff, when a week starts on a Wednesday). If ESPN has no line on a game at noon, it gets one as soon as ESPN posts it, before kickoff. A line never changes once it's posted, unless the commish fixes a mistake before that game kicks off.</p>
   <p>Scores come from ESPN, and the app does the scoring, so there's nothing to grade by hand.</p></div>`;
 }
 
@@ -543,12 +548,12 @@ function viewCommish(arg){
   const wk = +arg || currentWeek(), w = S.weeks.find(x => x.week === wk), games = w?.games || [];
   let h = weekNav('commish', wk) + `<h2>Commish</h2>`;
   h += `<div class="card"><h3>Lines: ${esc(w?.label || 'Week ' + wk)}</h3>`;
-  if (!games.length) h += `<p class="small">No lines yet. ${nextPost()}</p>`;
+  if (!games.length) h += `<p class="small">No lines yet. ${nextPost(wk)}</p>`;
   else h += `<p class="small mute">A line can be fixed until that game kicks off. Write it like <i>SEA -3.5</i> or <i>PK</i>.</p>` + games.map((g, i) =>
     `<form class="lineform row" data-i="${i}"><span class="lg">${g.round && wk > 18 ? `<small class="mute">${esc(g.round)}</small> ` : ''}${esc(g.away)} @ ${esc(g.home)}</span>
       <input name="line" value="${esc(g.lineText)}" ${g.started ? 'disabled' : ''} aria-label="Line for ${esc(g.away)} at ${esc(g.home)}" autocapitalize="characters">
       ${g.started ? '<span class="mute small">Kicked off</span>' : '<button class="btn sm" type="submit">Save</button>'}</form>`).join('');
-  h += `<p class="small">Lines post by themselves Wednesday at noon ET. If they're late, or a game is missing its line, this gets ESPN's lines now. It only fills in what's missing and never changes a posted line.</p>
+  h += `<p class="small">Lines post by themselves Wednesday at noon ET (24 hours before kickoff in a week that starts on Wednesday). If they're late, or a game is missing its line, this gets ESPN's lines now. It only fills in what's missing and never changes a posted line.</p>
     <button class="btn" data-act="postlines" data-w="${wk}">Get ${wk > 18 ? 'this round\'s' : 'Week ' + wk} lines from ESPN now</button></div>`;
   h += `<div class="card"><h3>Score adjustments</h3><p class="small mute">Adds to (or takes from) someone's total for a week, on top of what the app scores.</p>
     <ul class="plist">${(S.adj || []).map(a => `<li><span>Week ${a.week} · ${esc(a.name)}</span><span>${a.pts > 0 ? '+' : ''}${a.pts}${a.note ? ` <small class="mute">${esc(a.note)}</small>` : ''}</span><button class="link" data-act="unadjust" data-row="${a.row}">Remove</button></li>`).join('') || '<li class="mute">None</li>'}</ul>

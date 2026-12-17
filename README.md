@@ -4,7 +4,7 @@ A phone app for our NFL pick 'em, served by GitHub Pages at `https://danroche97.
 
 The app runs the whole pool. Nobody needs to open the Google Sheet any more: it's the app's database behind the scenes, run by its Apps Script.
 
-- **Lines post by themselves** every Wednesday at noon ET (from Week 16 of 2026, `appLinesFrom` in `config.json`): the **Post lines** Action saves ESPN's line (DraftKings) for each of that week's games to `data/lines/<season>.json`, and the script copies them into that week's tab the next time anyone opens the app. A game with no line at noon gets one as soon as ESPN has it, before kickoff. A posted line never changes.
+- **Lines post by themselves** every Wednesday at noon ET, or 24 hours before the first kickoff in a week that starts with a Wednesday game (from Week 16 of 2026, `appLinesFrom` in `config.json`): the **Post lines** Action saves ESPN's line (DraftKings) for each of that week's games to `data/lines/<season>.json`, and the script copies them into that week's tab the next time anyone opens the app. A game with no line at noon gets one as soon as ESPN has it, before kickoff. A posted line never changes.
 - Picks are saved into each person's column (bold = mortal lock). Everything is scored from ESPN's final scores.
 - The commish has a **Commish page** (👤 → Commish page, needs `ADMIN_CODE`): fix a line before kickoff, get the lines from ESPN right now if the Action is late, add or remove score adjustments, and reset PINs.
 
@@ -49,7 +49,7 @@ A pick is "TEAM -3.5" / "TEAM +3.5" (against the spread) or "TEAM ML" / just "TE
 
 - Score adjustments are added on the Commish page (they're kept in the sheet's "Adjustments" tab). `adjustments` in `config.json` works too:
   `{"week": 8, "name": "Jerry", "pts": -4, "note": "Kept the sheet's score"}`
-- Lines: `tools/post-lines.mjs` (run by `.github/workflows/lines.yml` every hour on Wednesday afternoons ET, and every 3 hours Thursday to Sunday to fill in missing lines). Run the **Post lines** Action by hand with "force" ticked to post the next week now. The script fills the empty "Week N" template tab (and, in the playoffs, the rows under each round's heading in the "Playoffs" tab), adding rows if a week has more games than the template. If a tab is missing, add it like the others.
+- Lines: `tools/post-lines.mjs` (run by `.github/workflows/lines.yml` every half hour on Tuesdays and Wednesdays, posting once the week's post time from `postAt` in `scoring.js` has passed, and every 3 hours Thursday to Sunday to fill in missing lines). Run the **Post lines** Action by hand with "force" ticked to post the next week now. The script fills the empty "Week N" template tab (and, in the playoffs, the rows under each round's heading in the "Playoffs" tab), adding rows if a week has more games than the template. If a tab is missing, add it like the others.
 - If lines don't show up: in the Apps Script editor, run `syncNow`, or use "Get lines from ESPN now" on the Commish page.
 - `NODE_USE_ENV_PROXY=1 node tools/import-sheet.mjs` refreshes `data/2026.json` from the sheet and ESPN (the archive and the read-only fallback). It never saves a pick for a game that hasn't kicked off.
 - `data/schedule.json` (every kickoff, from ESPN) is refreshed daily by the **Update schedule** Action. The sheet's script uses it as a backup when Google can't reach ESPN.

@@ -1,10 +1,11 @@
 name: Post lines
-# Every Wednesday at noon ET: saves ESPN's line for each game of the coming week to data/lines/<season>.json.
+# Every Wednesday at noon ET (24 hours before kickoff in a week that starts on a Wednesday): saves ESPN's line for each game of the coming week to data/lines/<season>.json.
 # The sheet's script builds the week from it and the lines don't move after that. Later runs only fill in a
-# line that was missing at noon. "Run workflow" with "post now" ticked posts the coming week straight away.
+# line that was missing when the week posted. "Run workflow" with "post now" ticked posts the coming week straight away.
 on:
   schedule:
-    - cron: '5 16-23 * * 3'        # Wednesday, hourly from 11 AM / noon ET (the script waits for noon ET)
+    - cron: '5,35 12-23 * * 2'     # Tuesday and Wednesday, every half hour: the script waits for the post time
+    - cron: '5,35 * * * 3'         # (Wednesday noon ET, or 24 hours before the first kickoff in a week that starts Wednesday)
     - cron: '35 */3 * * 4,5,6,0'   # Thursday to Sunday: fill in any missing lines
   workflow_dispatch:
     inputs:

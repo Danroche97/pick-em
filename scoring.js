@@ -91,5 +91,15 @@
     return out;
   }
 
-  return {team, parseLine, parsePick, scorePick, scoreWeek, POINTS};
+  // When a week's lines post: Wednesday at noon ET, or 24 hours before the week's first kickoff if that's
+  // earlier (a week that starts on a Wednesday). firstKick: the week's first kickoff (ISO). Returns a Date.
+  function postAt(firstKick){
+    const k = Date.parse(firstKick), et = t => Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York',
+      year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', hour12: false}).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    const p = et(k), back = (['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) + 4) % 7;   // days since Wednesday
+    const day = Date.UTC(+p.year, +p.month - 1, +p.day - back);
+    const noon = [16, 17].map(h => day + h * 3600e3).find(t => +et(t).hour === 12);    // noon ET is 16:00 or 17:00 UTC
+    return new Date(Math.min(noon, k - 864e5));
+  }
+  return {team, parseLine, parsePick, scorePick, scoreWeek, postAt, POINTS};
 });
