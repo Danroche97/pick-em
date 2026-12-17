@@ -14,8 +14,7 @@
  *  After editing this file later: Deploy → Manage deployments → ✏️ → Version: New version → Deploy
  *  (the URL stays the same).
  *
- * What it enforces, using ESPN's kickoff times (or, if Google can't reach ESPN, the schedule file the
- * app's GitHub Action keeps up to date):
+ * What it enforces, using each game's kickoff from the app's schedule file (ESPN's times, refreshed daily):
  *  - Only you can change your picks (your name + your PIN).
  *  - A pick can't be made, changed or cleared once that game has kicked off.
  *  - One mortal lock a week. Moving it is fine until the game it's on kicks off; after that it's set.
@@ -25,11 +24,9 @@
  */
 const ADMIN_CODE = 'change-me';
 const SEASON = 2026;
-const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
 const ALIAS = {WSH:'WAS', ARZ:'ARI', JAC:'JAX', LA:'LAR', LVR:'LV', OAK:'LV', SD:'LAC', STL:'LAR', GNB:'GB', KAN:'KC',
   NWE:'NE', NOR:'NO', SFO:'SF', TAM:'TB', PHL:'PHI', PATS:'NE'};
-const POST_WEEKS = [1, 2, 3, 5];
-const SCHEDULE_URL = 'https://danroche97.github.io/pick-em/data/schedule.json';   // backup kickoff times, kept fresh by a GitHub Action   // ESPN postseason weeks: wild card, divisional, conference, Super Bowl (4 = Pro Bowl)
+const SCHEDULE_URL = 'https://danroche97.github.io/pick-em/data/schedule.json';   // every kickoff, refreshed daily by a GitHub Action
 
 function team_(t) { t = String(t || '').toUpperCase().replace(/[^A-Z]/g, ''); return ALIAS[t] || t; }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -49,7 +46,7 @@ function tabs_() {
 // Layout: date | away | home | spread | result | one column per person. The totals rows ("Points W/o ML",
 // "Mortal Lock", "Total Points") are labelled in the column just left of the first name.
 function readTab_(t) {
-  const rng = t.sh.getDataRange(), v = rng.getDisplayValues(), fw = rng.getFontWeights(), rt = rng.getRichTextValues();
+  const rng = t.sh.getDataRange(), v = rng.getDisplayValues(), fw = rng.getFontWeights();
   let hi = -1;
   for (let r = 0; r < Math.min(v.length, 10) && hi < 0; r++) if (v[r].filter(x => /^[A-Z][A-Za-z]+$/.test(x.trim())).length >= 5) hi = r;
   if (hi < 0) return {names: [], cols: {}, games: [], picks: {}, sheet: {}};
@@ -68,9 +65,7 @@ function readTab_(t) {
     games.push({r: r + 1, round, date: row[0] || date, away: team_(row[1]), home: team_(row[2]), lineText: row[3], sheetResult: row[resCol]});
     names.forEach(n => {
       const c = cols[n], text = (row[c] || '').trim();
-      let bold = fw[r][c] === 'bold';
-      if (!bold && text) { const runs = rt[r][c] && rt[r][c].getRuns(); bold = !!runs && runs.some(x => x.getText().trim() && x.getTextStyle().isBold()); }
-      picks[n].push({text, lock: !!text && bold});
+      picks[n].push({text, lock: !!text && fw[r][c] === 'bold'});
     });
   }
   const sheet = {};
@@ -81,29 +76,9 @@ function readTab_(t) {
   return {names, cols, games, picks, sheet};
 }
 
-/* ---------- kickoffs: ESPN first, the app's schedule file as a backup ---------- */
-function espnWeek_(t) {
-  const key = 'espn:' + t.week, cache = CacheService.getScriptCache(), hit = cache.get(key);
-  if (hit) return JSON.parse(hit);
-  const urls = t.post ? POST_WEEKS.map(w => `${ESPN}?dates=${SEASON}&seasontype=3&week=${w}`) : [`${ESPN}?dates=${SEASON}&seasontype=2&week=${t.week}`];
-  let games = [];
-  try {
-    UrlFetchApp.fetchAll(urls.map(u => ({url: u, muteHttpExceptions: true}))).forEach(res => {
-      if (res.getResponseCode() !== 200) throw new Error('ESPN answered ' + res.getResponseCode());
-      (JSON.parse(res.getContentText()).events || []).forEach(e => {
-        const c = e.competitions[0], a = c.competitors.find(x => x.homeAway === 'away'), h = c.competitors.find(x => x.homeAway === 'home');
-        games.push({kickoff: e.date, state: c.status.type.state, away: team_(a.team.abbreviation), home: team_(h.team.abbreviation)});
-      });
-    });
-  } catch (err) {
-    cache.put('espn:error', String(err && err.message || err), 3600);
-    return [];
-  }
-  const done = games.length && games.every(g => g.state === 'post');
-  cache.put(key, JSON.stringify(games), done ? 21600 : 60);
-  return games;
-}
-
+/* ---------- kickoffs ---------- */
+// ESPN refuses requests from Google's servers, so kickoffs come from the app's schedule file, which a
+// GitHub Action refreshes from ESPN every day.
 function schedule_() {
   const cache = CacheService.getScriptCache(), hit = cache.get('schedule');
   if (hit) return JSON.parse(hit);
@@ -120,16 +95,31 @@ function schedule_() {
 }
 
 function attach_(t, d) {
-  const now = Date.now(), find = (list, g) => list.find(x => x.away === g.away && x.home === g.home) || list.find(x => x.away === g.home && x.home === g.away);
-  const espn = espnWeek_(t);
-  let sched = null;
+  const now = Date.now(), sched = schedule_().filter(x => x.week === t.week);
   d.games.forEach(g => {
-    let e = find(espn, g);
-    if (!e) { sched = sched || schedule_().filter(x => x.week === t.week); e = find(sched, g); }
+    const e = sched.find(x => x.away === g.away && x.home === g.home) || sched.find(x => x.away === g.home && x.home === g.away);
     g.kickoff = e ? e.kickoff : null;
-    g.started = !!e && ((e.state && e.state !== 'pre') || now >= Date.parse(e.kickoff));
+    g.started = !!e && now >= Date.parse(e.kickoff);
   });
   return d;
+}
+
+/* ---------- tab cache ----------
+ * Reading a tab is the slow part, so each tab is kept in the script cache. A week that has fully kicked
+ * off is kept up to 6 hours; the current week 2 minutes. Typing in a tab clears its copy right away (onEdit),
+ * and so does every pick saved from the app. Bolding a cell by hand doesn't trigger onEdit, so a lock
+ * changed by hand in a finished week shows after the 6 hours, or at once with the app's refresh button. */
+function tabKey_(t) { return 'tab:' + t.sh.getSheetId(); }
+function readTabCached_(t, fresh) {
+  const c = CacheService.getScriptCache(), k = tabKey_(t);
+  if (!fresh) { const hit = c.get(k); if (hit) return JSON.parse(hit); }
+  const d = readTab_(t);
+  const done = d.games.length && attach_(t, JSON.parse(JSON.stringify(d))).games.every(g => g.started);
+  try { c.put(k, JSON.stringify(d), done ? 21600 : 120); } catch (err) {}
+  return d;
+}
+function onEdit(e) {
+  try { CacheService.getScriptCache().remove('tab:' + e.range.getSheet().getSheetId()); } catch (err) {}
 }
 
 /* ---------- PINs ---------- */
@@ -143,10 +133,10 @@ function auth_(name, pin) {
 }
 
 /* ---------- web app ---------- */
-function season_(me) {
+function season_(me, fresh) {
   const out = [];
   tabs_().forEach(t => {
-    const d = readTab_(t);
+    const d = readTabCached_(t, fresh);
     if (!d.games.length) { out.push({week: t.week, label: t.label, post: t.post, names: d.names, games: [], picks: {}}); return; }
     attach_(t, d);
     const picks = {};
@@ -168,10 +158,10 @@ function season_(me) {
 function doGet(e) {
   const p = (e && e.parameter) || {};
   const me = p.name && auth_(p.name, p.pin) ? p.name : null;
-  const res = season_(me);
+  const res = season_(me, p.fresh === '1');
   res.me = me;
-  const c = CacheService.getScriptCache();
-  res.kickoffs = {espnError: c.get('espn:error'), scheduleError: c.get('schedule:error')};
+  const err = CacheService.getScriptCache().get('schedule:error');
+  if (err) res.scheduleError = err;
   return out_(res);
 }
 
@@ -210,7 +200,7 @@ function pick_(b) {
     if (!g) return {ok: false, error: 'That game is not on the sheet any more. Refresh.'};
     if (col == null) return {ok: false, error: b.name + ' has no column on ' + t.label};
     if (g.started) return {ok: false, error: 'That game has kicked off. Picks are locked.'};
-    if (!g.kickoff) return {ok: false, error: 'Couldn\'t find ' + g.away + ' @ ' + g.home + ' on ESPN, so its kickoff is unknown. Ask the commish to check the team names.'};
+    if (!g.kickoff) return {ok: false, error: 'Couldn\'t find ' + g.away + ' @ ' + g.home + ' on the NFL schedule, so its kickoff is unknown. Ask the commish to check the team names.'};
     const text = String(b.text || '').trim().slice(0, 20);
     if (text && !text.toUpperCase().startsWith(g.away) && !text.toUpperCase().startsWith(g.home)) return {ok: false, error: 'Pick ' + g.away + ' or ' + g.home};
     const want = !!b.lock && !!text;
@@ -223,6 +213,7 @@ function pick_(b) {
     const cell = t.sh.getRange(g.r, col + 1);
     cell.setValue(text).setFontWeight(want ? 'bold' : 'normal');
     SpreadsheetApp.flush();
+    CacheService.getScriptCache().remove(tabKey_(t));
     return {ok: true, week: t.week, game: +b.game, text, lock: want};
   } finally { lk.releaseLock(); }
 }

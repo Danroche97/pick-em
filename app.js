@@ -1,7 +1,7 @@
 /* Pick 'Em: weekly NFL picks against the line, read from and written to the group's Google Sheet. */
 const Sc = window.PickemScoring;
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
-const S = {cfg: null, archive: null, weeks: [], live: false, me: null, pin: null, pinSet: {}, seeds: null, loading: false, saving: {}};
+const S = {cfg: null, archive: null, weeks: [], live: false, lastHash: null, me: null, pin: null, pinSet: {}, seeds: null, loading: false, saving: {}};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const store = {get: (k, d) => { try { return JSON.parse(localStorage.getItem('pk:' + k)) ?? d; } catch { return d; } },
@@ -13,37 +13,59 @@ const OUT = {dog: ['Underdog won', 'o-dog'], ats: ['Covered', 'o-ats'], fav: ['F
 /* ---------- data ---------- */
 async function getJSON(u, opt){ const r = await fetch(u, opt); if (!r.ok) throw new Error(r.status + ' ' + u); return r.json(); }
 
-async function load(){
+// Shows the last copy at once (this phone's last answer from the sheet, or the saved season file),
+// then asks the sheet for the latest and redraws when it answers.
+async function load(fresh){
+  if (S.loading){ S.again = true; return; }   // run once more when this one finishes
   S.loading = true; $('#refresh').classList.add('spin');
   try {
-    S.cfg = S.cfg || await getJSON('config.json', {cache: 'no-cache'});
-    $('#appName').textContent = S.cfg.appName;
+    if (!S.cfg){
+      S.cfg = await getJSON('config.json', {cache: 'no-cache'});
+      S.archive = await getJSON(`data/${S.cfg.season}.json`, {cache: 'no-cache'}).catch(() => null);
+      $('#appName').textContent = S.cfg.appName;
+    }
     S.me = store.get('me', null); S.pin = store.get('pin', null);
-    S.archive = S.archive || await getJSON(`data/${S.cfg.season}.json`, {cache: 'no-cache'}).catch(() => null);
-    let weeks = (S.archive?.weeks || []).map(w => ({...w, label: w.label || `Week ${w.week}`}));
-    S.live = false;
+    const key = `live:${S.cfg.season}:${S.me || ''}`;
+    if (!S.weeks.length){
+      const cached = S.cfg.appsScriptUrl && store.get(key, null);
+      const first = cached?.weeks ? cached.weeks : (S.archive?.weeks || []);
+      if (cached){ S.live = true; S.pinSet = cached.pinSet || {}; }
+      S.weeks = await prep(first);
+      header(); render();
+    }
     if (S.cfg.appsScriptUrl){
       try {
-        const q = S.me && S.pin ? `?name=${encodeURIComponent(S.me)}&pin=${encodeURIComponent(S.pin)}` : '';
-        const j = await getJSON(S.cfg.appsScriptUrl + q);
+        const q = new URLSearchParams();
+        if (S.me && S.pin){ q.set('name', S.me); q.set('pin', S.pin); }
+        if (fresh) q.set('fresh', '1');
+        const j = await getJSON(S.cfg.appsScriptUrl + (q.toString() ? '?' + q : ''));
         if (j.ok){
           S.live = true; S.pinSet = j.pinSet || {};
           if (S.me && S.pin && j.me !== S.me){ toast('Your PIN didn\'t work. Pick your name again.'); store.set('pin', null); S.pin = null; }
-          weeks = j.weeks.map(w => {
-            const old = weeks.find(x => x.week === w.week);
-            return {...w, sheet: w.sheet || old?.sheet};
-          });
+          try { store.set(key, {weeks: j.weeks, pinSet: j.pinSet}); } catch (e) { /* storage full: fine */ }
+          const weeks = await prep(j.weeks);
+          if (!Object.keys(S.saving).length){ S.weeks = weeks; render(); }   // don't redraw under a save in progress
         }
       } catch (e) { console.warn('Apps Script', e); toast('Couldn\'t reach the sheet. Showing the last saved copy.'); }
     }
-    await addScores(weeks);
-    S.weeks = weeks;
     loadSeeds(); loadFpi();
-    $('#sub').textContent = `${S.cfg.season} season · ${S.me ? 'You are ' + S.me : 'Tap 👤 to pick who you are'}`;
   } catch (e) {
     console.error(e); $('#view').innerHTML = `<p class="empty">Couldn't load: ${esc(e.message)}</p>`;
-  } finally { S.loading = false; $('#refresh').classList.remove('spin'); }
-  render();
+  } finally {
+    S.loading = false; $('#refresh').classList.remove('spin'); header();
+    if (S.again){ S.again = false; load(); }
+  }
+}
+async function prep(src){
+  const weeks = JSON.parse(JSON.stringify(src)).map(w => {
+    const old = S.archive?.weeks?.find(x => x.week === w.week);
+    return {...w, label: w.label || `Week ${w.week}`, sheet: w.sheet && Object.keys(w.sheet).length ? w.sheet : old?.sheet};
+  });
+  await addScores(weeks);
+  return weeks;
+}
+function header(){
+  if (S.cfg) $('#sub').textContent = `${S.cfg.season} season · ${S.me ? 'You are ' + S.me : 'Tap 👤 to pick who you are'}`;
 }
 
 // ESPN scoreboard per week: kickoff, status, scores. Finished weeks are kept on the phone.
@@ -234,36 +256,44 @@ function viewPicks(arg){
   else if (S.live && !S.pin) h += `<div class="card notice"><b>Enter your PIN</b><p class="small">Your PIN keeps your picks yours.</p><a class="btn" href="#me">Enter PIN</a></div>`;
   if (!S.live) h += `<p class="small mute">Read-only for now: picks still go in the sheet until the commish connects it to the app.</p>`;
   if (!w || !w.games?.length) return h + `<p class="empty">No lines for ${wk > 18 ? 'the playoffs' : 'Week ' + wk} yet. The commish posts them on Wednesday.</p>`;
-  const mine = S.me ? weekScore(w, S.me) : null, lockI = S.me ? (w.picks?.[S.me] || []).findIndex(c => c.lock && c.text) : -1;
   const open = w.games.filter(g => !g.started).length;
   h += `<div class="weekhead"><h2>${esc(w.label || 'Week ' + wk)}</h2><span class="mute small">${open ? `${open} game${open > 1 ? 's' : ''} still open · picks lock at kickoff` : 'All games locked'}</span></div>`;
-  if (mine) h += `<p class="small">${esc(S.me)}: <b>${mine.total} pts</b> ${open || w.games.some(g => !g.final) ? 'so far this week' : 'this week'}${lockI >= 0 ? ` · 🔒 on ${esc(cell(w, S.me, lockI).text)}` : open ? ' · no mortal lock yet' : ' · no mortal lock'}</p>`;
+  h += weekLine(w);
   let round = null;
   w.games.forEach((g, i) => {
     if (g.round && g.round !== round){ round = g.round; h += `<h3 class="round">${esc(round)}</h3>`; }
-    const c = S.me ? cell(w, S.me, i) : null, p = c && Sc.parsePick(c.text, g);
-    const canEdit = S.live && S.me && S.pin && !g.started && !c?.hidden;
-    const status = g.final ? 'Final' : g.started ? esc(g.detail || 'Live') : kick(g.kickoff) || esc(g.date);
-    const sc = t => g.awayScore != null && g.started ? `<b class="sc">${t === 'a' ? g.awayScore : g.homeScore}</b>` : '';
-    h += `<article class="card game${g.started ? ' locked' : ''}" data-i="${i}">
-      <div class="gtop"><span class="mute small">${status}</span><span class="line">${esc(g.lineText || 'No line')}</span></div>
-      <div class="teams"><span>${esc(g.away)} ${sc('a')}</span><span class="at">@</span><span>${esc(g.home)} ${sc('h')}</span></div>`;
-    if (canEdit){
-      h += `<div class="opts">${optionsFor(g).map(o => {
-        const on = p && p.team === o.team && p.kind === o.kind;
-        return `<button class="opt${on ? ' on' : ''}" data-act="pick" data-i="${i}" data-text="${esc(o.text)}" aria-pressed="${on}">${esc(o.text)}<small>${c.lock && on ? (o.hint === '+3' ? '+6' : o.hint === '+2' ? '+4' : '+2') + ' / -3' : o.hint}</small></button>`;
-      }).join('')}</div>
-      <div class="gfoot">${c.text ? `<button class="lockbtn${c.lock ? ' on' : ''}" data-act="lock" data-i="${i}" aria-pressed="${!!c.lock}">🔒 ${c.lock ? 'Mortal lock' : 'Make this my mortal lock'}</button>
-        <button class="link" data-act="clear" data-i="${i}">Clear</button>` : '<span class="mute small">No pick yet. No pick by kickoff is an L.</span>'}
-        ${S.saving[wk + ':' + i] ? '<span class="mute small">Saving…</span>' : ''}</div>`;
-    } else if (S.me && c){
-      const r = result(w, S.me, i);
-      h += `<div class="mine"><span>${c.text ? `You: <b>${c.lock ? '🔒 ' : ''}${esc(c.text)}</b>` : g.started ? 'You: <b>L</b> (no pick)' : 'No pick yet'}</span>${badge(r, c.lock)}</div>`;
-    }
-    h += g.started ? everyone(w, i) : pickedCount(w, i);
-    h += `</article>`;
+    h += gameCard(w, i);
   });
   return h;
+}
+function weekLine(w){
+  if (!S.me) return '';
+  const mine = weekScore(w, S.me), lockI = (w.picks?.[S.me] || []).findIndex(c => c.lock && c.text), open = w.games.filter(g => !g.started).length;
+  return `<p class="small" id="weekline">${esc(S.me)}: <b>${mine.total} pts</b> ${open || w.games.some(g => !g.final) ? 'so far this week' : 'this week'}${lockI >= 0 ? ` · 🔒 on ${esc(cell(w, S.me, lockI).text)}` : open ? ' · no mortal lock yet' : ' · no mortal lock'}</p>`;
+}
+function gameCard(w, i){
+  const g = w.games[i], wk = w.week;
+  const c = S.me ? cell(w, S.me, i) : null, p = c && Sc.parsePick(c.text, g);
+  const canEdit = S.live && S.me && S.pin && !g.started && !c?.hidden;
+  const status = g.final ? 'Final' : g.started ? esc(g.detail || 'Live') : kick(g.kickoff) || esc(g.date);
+  const sc = t => g.awayScore != null && g.started ? `<b class="sc">${t === 'a' ? g.awayScore : g.homeScore}</b>` : '';
+  let h = `<article class="card game${g.started ? ' locked' : ''}" data-i="${i}">
+    <div class="gtop"><span class="mute small">${status}</span><span class="line">${esc(g.lineText || 'No line')}</span></div>
+    <div class="teams"><span>${esc(g.away)} ${sc('a')}</span><span class="at">@</span><span>${esc(g.home)} ${sc('h')}</span></div>`;
+  if (canEdit){
+    h += `<div class="opts">${optionsFor(g).map(o => {
+      const on = p && p.team === o.team && p.kind === o.kind;
+      return `<button class="opt${on ? ' on' : ''}" data-act="pick" data-i="${i}" data-text="${esc(o.text)}" aria-pressed="${on}">${esc(o.text)}<small>${c.lock && on ? (o.hint === '+3' ? '+6' : o.hint === '+2' ? '+4' : '+2') + ' / -3' : o.hint}</small></button>`;
+    }).join('')}</div>
+    <div class="gfoot">${c.text ? `<button class="lockbtn${c.lock ? ' on' : ''}" data-act="lock" data-i="${i}" aria-pressed="${!!c.lock}">🔒 ${c.lock ? 'Mortal lock' : 'Make this my mortal lock'}</button>
+      <button class="link" data-act="clear" data-i="${i}">Clear</button>` : '<span class="mute small">No pick yet. No pick by kickoff is an L.</span>'}
+      ${S.saving[wk + ':' + i] ? '<span class="mute small">Saving…</span>' : ''}</div>`;
+  } else if (S.me && c){
+    const r = result(w, S.me, i);
+    h += `<div class="mine"><span>${c.text ? `You: <b>${c.lock ? '🔒 ' : ''}${esc(c.text)}</b>` : g.started ? 'You: <b>L</b> (no pick)' : 'No pick yet'}</span>${badge(r, c.lock)}</div>`;
+  }
+  h += g.started ? everyone(w, i) : pickedCount(w, i);
+  return h + `</article>`;
 }
 function pickedCount(w, i){
   const done = names().filter(n => cell(w, n, i).text || cell(w, n, i).hidden);
@@ -512,7 +542,7 @@ function wire(){
     const j = await post({action: isNew ? 'claim' : 'check', name: n, pin}).catch(() => ({ok: false, error: 'No connection'}));
     if (!j.ok) return toast(j.error || 'That didn\'t work');
     store.set('me', n); store.set('pin', pin); S.pending = null;
-    toast(`Signed in as ${n}`); location.hash = '#picks'; load();
+    toast(`Signed in as ${n}`); S.weeks = []; location.hash = '#picks'; load();
   };
   const rf = $('.resetform');
   if (rf) rf.onsubmit = async e => {
@@ -525,11 +555,11 @@ function wire(){
 async function act(a, el){
   if (a === 'name'){
     const n = el.dataset.n;
-    if (!S.live){ store.set('me', n); S.me = n; location.hash = '#picks'; return load(); }
+    if (!S.live){ store.set('me', n); S.me = n; S.weeks = []; location.hash = '#picks'; return load(); }
     if (n === S.me && S.pin) return;
     S.pending = n; return render();
   }
-  if (a === 'signout'){ store.set('me', null); store.set('pin', null); S.me = S.pin = null; return load(); }
+  if (a === 'signout'){ store.set('me', null); store.set('pin', null); S.me = S.pin = null; S.weeks = []; return load(); }
   const wk = +(location.hash.split('/')[1]) || currentWeek(), w = S.weeks.find(x => x.week === wk), i = +el.dataset.i, g = w.games[i];
   const c = {...cell(w, S.me, i)};
   let text = c.text, lock = !!c.lock;
@@ -542,12 +572,27 @@ async function act(a, el){
   w.picks[S.me] = w.picks[S.me] || [];
   if (lock) w.picks[S.me].forEach((x, j) => { if (j !== i && x.lock && w.games[j].round === g.round) x.lock = false; });
   w.picks[S.me][i] = {text, lock: lock && !!text};
-  S.saving[wk + ':' + i] = true; render();
+  S.saving[wk + ':' + i] = true; redraw(w, before, i);
   const j = await post({action: 'pick', name: S.me, pin: S.pin, week: wk, game: i, text, lock}).catch(() => ({ok: false, error: 'No connection. Your pick was not saved.'}));
   delete S.saving[wk + ':' + i];
+  const shown = w.picks[S.me].map(x => ({...x}));
   if (!j.ok){ w.picks[S.me] = before; toast(j.error || 'Not saved'); }
   else toast(text ? `Saved: ${text}${lock ? ' 🔒' : ''}` : 'Pick cleared');
-  render();
+  redraw(w, shown, i);
+  // keep this phone's saved copy in step, so the next open shows the pick straight away
+  const key = `live:${S.cfg.season}:${S.me}`, cached = store.get(key, null), cw = cached?.weeks?.find(x => x.week === wk);
+  if (j.ok && cw){ cw.picks[S.me] = w.picks[S.me].map(x => ({text: x.text, lock: !!x.lock})); try { store.set(key, cached); } catch (e) {} }
+}
+// Swap in fresh copies of the cards whose pick or lock changed, and the week line. Nothing else on the
+// page moves, so the scroll position stays put.
+function redraw(w, prev, tapped){
+  const now = w.picks[S.me] || [];
+  w.games.forEach((g, i) => {
+    const a = prev[i] || {}, b = now[i] || {}, el = $(`#view .game[data-i="${i}"]`);
+    if (el && (i === tapped || a.text !== b.text || !!a.lock !== !!b.lock)) el.outerHTML = gameCard(w, i);
+  });
+  const line = $('#weekline'); if (line) line.outerHTML = weekLine(w);
+  wire();
 }
 
 let toastT;
@@ -556,7 +601,7 @@ function toast(m){
   clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3500);
 }
 
-$('#refresh').onclick = () => !S.loading && load();
+$('#refresh').onclick = () => load(true);
 $('#meBtn').onclick = () => location.hash = '#me';
 // refresh every minute while a game is on, and when the app comes back to the front
 setInterval(() => { const w = S.weeks.find(x => x.week === currentWeek()); if (!document.hidden && w?.games?.some(g => g.started && !g.final)) load(); }, 60000);
