@@ -1,7 +1,7 @@
-/* Pick 'Em: weekly NFL picks against the line, read from and written to the group's Google Sheet. */
+/* Pick 'Em: weekly NFL picks against the line. The Apps Script keeps everything in a Google Sheet behind the scenes. */
 const Sc = window.PickemScoring;
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
-const S = {cfg: null, archive: null, weeks: [], live: false, lastHash: null, me: null, pin: null, pinSet: {}, seeds: null, loading: false, saving: {}};
+const S = {cfg: null, archive: null, weeks: [], live: false, lastHash: null, me: null, pin: null, pinSet: {}, adj: [], seeds: null, loading: false, saving: {}};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const store = {get: (k, d) => { try { return JSON.parse(localStorage.getItem('pk:' + k)) ?? d; } catch { return d; } },
@@ -29,7 +29,7 @@ async function load(fresh){
     if (!S.weeks.length){
       const cached = S.cfg.appsScriptUrl && store.get(key, null);
       const first = cached?.weeks ? cached.weeks : (S.archive?.weeks || []);
-      if (cached){ S.live = true; S.pinSet = cached.pinSet || {}; }
+      if (cached){ S.live = true; S.pinSet = cached.pinSet || {}; S.adj = cached.adjustments || []; }
       S.weeks = await prep(first);
       header(); render();
     }
@@ -40,13 +40,13 @@ async function load(fresh){
         if (fresh) q.set('fresh', '1');
         const j = await getJSON(S.cfg.appsScriptUrl + (q.toString() ? '?' + q : ''));
         if (j.ok){
-          S.live = true; S.pinSet = j.pinSet || {};
+          S.live = true; S.pinSet = j.pinSet || {}; S.adj = j.adjustments || [];
           if (S.me && S.pin && j.me !== S.me){ toast('Your PIN didn\'t work. Pick your name again.'); store.set('pin', null); S.pin = null; }
-          try { store.set(key, {weeks: j.weeks, pinSet: j.pinSet}); } catch (e) { /* storage full: fine */ }
+          try { store.set(key, {weeks: j.weeks, pinSet: j.pinSet, adjustments: j.adjustments}); } catch (e) { /* storage full: fine */ }
           const weeks = await prep(j.weeks);
           if (!Object.keys(S.saving).length){ S.weeks = weeks; render(); }   // don't redraw under a save in progress
         }
-      } catch (e) { console.warn('Apps Script', e); toast('Couldn\'t reach the sheet. Showing the last saved copy.'); }
+      } catch (e) { console.warn('Apps Script', e); toast('Couldn\'t reach the server. Showing the last saved copy.'); }
     }
     loadSeeds(); loadFpi();
   } catch (e) {
@@ -156,7 +156,7 @@ function weekScore(w, n){
     if (c.lock && c.text){ lock += r.pts; lockGame = {i, ...r}; } else base += r.pts;
     if (['dog', 'ats', 'fav'].includes(r.outcome)) wins++;
   });
-  const adj = (S.cfg.adjustments || []).filter(a => a.week === w.week && a.name === n).reduce((a, b) => a + b.pts, 0);
+  const adj = (S.cfg.adjustments || []).concat(S.adj || []).filter(a => a.week === w.week && a.name === n).reduce((a, b) => a + b.pts, 0);
   return {base, lock, lockGame, wins, done, adj, total: base + lock + adj};
 }
 function season(){
@@ -207,7 +207,7 @@ function playoffBonus(){
 }
 
 /* ---------- views ---------- */
-const VIEWS = {preseason: viewPreseason, picks: viewPicks, weeks: viewWeeks, standings: viewStandings, survivor: viewSurvivor, rules: viewRules, me: viewMe};
+const VIEWS = {preseason: viewPreseason, picks: viewPicks, weeks: viewWeeks, standings: viewStandings, survivor: viewSurvivor, rules: viewRules, me: viewMe, commish: viewCommish};
 function render(){
   if (!S.cfg || !S.weeks) return;
   const [t, arg] = (location.hash.slice(1) || 'picks').split('/');
@@ -254,8 +254,8 @@ function viewPicks(arg){
   let h = weekNav('picks', wk);
   if (!S.me) h += `<div class="card notice"><b>Who are you?</b><p class="small">Pick your name to make picks. Everyone's picks show up once each game kicks off.</p><a class="btn" href="#me">Pick my name</a></div>`;
   else if (S.live && !S.pin) h += `<div class="card notice"><b>Enter your PIN</b><p class="small">Your PIN keeps your picks yours.</p><a class="btn" href="#me">Enter PIN</a></div>`;
-  if (!S.live) h += `<p class="small mute">Read-only for now: picks still go in the sheet until the commish connects it to the app.</p>`;
-  if (!w || !w.games?.length) return h + `<p class="empty">No lines for ${wk > 18 ? 'the playoffs' : 'Week ' + wk} yet. The commish posts them on Wednesday.</p>`;
+  if (!S.live) h += `<p class="small mute">Can't reach the server right now, so picks can't be saved. This is the last saved copy.</p>`;
+  if (!w || !w.games?.length) return h + `<p class="empty">No lines for ${wk > 18 ? 'the playoffs' : 'Week ' + wk} yet. ${nextPost()}</p>`;
   const open = w.games.filter(g => !g.started).length;
   h += `<div class="weekhead"><h2>${esc(w.label || 'Week ' + wk)}</h2><span class="mute small">${open ? `${open} game${open > 1 ? 's' : ''} still open · picks lock at kickoff` : 'All games locked'}</span></div>`;
   h += weekLine(w);
@@ -265,6 +265,12 @@ function viewPicks(arg){
     h += gameCard(w, i);
   });
   return h;
+}
+// when the next lines post (every Wednesday at noon ET)
+function nextPost(){
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false}).formatToParts(new Date()).map(x => [x.type, x.value]));
+  if (p.weekday === 'Wed') return +p.hour < 12 ? 'They post today at noon ET.' : 'They post at noon ET on Wednesday, so they should be up any minute. Tap ↻ to check.';
+  return 'They post Wednesday at noon ET.';
 }
 function weekLine(w){
   if (!S.me) return '';
@@ -313,7 +319,7 @@ function everyone(w, i){
 function viewWeeks(arg){
   const wk = +arg || currentWeek(), w = S.weeks.find(x => x.week === wk);
   let h = weekNav('weeks', wk);
-  if (!w || !w.games?.length) return h + `<p class="empty">No games on the sheet for this week yet.</p>`;
+  if (!w || !w.games?.length) return h + `<p class="empty">No lines for this week yet. ${nextPost()}</p>`;
   const ns = names(), sc = Object.fromEntries(ns.map(n => [n, weekScore(w, n)]));
   const hi = Math.max(...ns.map(n => sc[n].total)), fin = w.games.every(g => g.final);
   h += `<div class="weekhead"><h2>${esc(w.label || 'Week ' + wk)}</h2><span class="small mute">Red = underdog won · blue = covered · yellow = favorite won · 🔒 = mortal lock</span></div>
@@ -400,7 +406,7 @@ function sheetCheck(){
     }
   }
   return `<details class="card check"><summary><b>Sheet check</b> <span class="mute small">${items.length ? `${items.length} difference${items.length > 1 ? 's' : ''}` : 'all weeks match'}</span></summary>
-    <p class="small mute">The app scores every pick from ESPN's final scores and the rules, and the app's score is the one that counts. This lists every finished week where the sheet's hand-typed total doesn't match, so the sheet can be fixed. To keep a different score for a week, the commish adds it under <code>adjustments</code> in config.json.</p><ul class="small">${items.join('') || '<li>Every week matches.</li>'}</ul></details>`;
+    <p class="small mute">The app scores every pick from ESPN's final scores and the rules, and the app's score is the one that counts. This lists every finished week where the sheet's hand-typed total doesn't match, so the sheet can be fixed. To keep a different score for a week, the commish adds an adjustment on the <a href="#commish">Commish page</a>.</p><ul class="small">${items.join('') || '<li>Every week matches.</li>'}</ul></details>`;
 }
 
 // Preseason picks: division winners and wild cards, with the
@@ -487,7 +493,7 @@ function viewSurvivor(){
 function viewRules(){
   const P = Sc.POINTS;
   return `<h2>How it works</h2>
-  <div class="card"><h3>Picks</h3><p>Every Wednesday the commish posts a line for each game. Lines don't move after that.</p>
+  <div class="card"><h3>Picks</h3><p>Every Wednesday at noon ET the app posts a line for each game: ESPN's line (DraftKings) at that moment. Lines don't move after that.</p>
   <p>For each game, pick one:</p><ul><li><b>A side against the spread</b>, like <i>SEA -3.5</i> or <i>NE +3.5</i>. Right if that team covers.</li>
   <li><b>A team straight up</b> (<i>ML</i>). Right if that team wins. Riskier on the underdog, so it pays more.</li></ul>
   <p>You can change a pick until that game kicks off. After kickoff it's locked. <b>No pick by kickoff is an automatic L.</b></p>
@@ -497,7 +503,7 @@ function viewRules(){
   <tr><td><span class="dot o-ats"></span>Covers the spread</td><td>${P.reg.ats}</td><td>${P.lock.ats}</td></tr>
   <tr><td><span class="dot o-fav"></span>Favorite wins straight up</td><td>${P.reg.fav}</td><td>${P.lock.fav}</td></tr>
   <tr><td><span class="dot o-miss"></span>Wrong</td><td>${P.reg.miss}</td><td>${P.lock.miss}</td></tr></tbody></table></div>
-  <div class="card"><h3>Mortal lock</h3><p>One per week (one per round in the playoffs). It doubles the points if you're right and costs 3 if you're wrong. In the sheet it's the <b>bold</b> pick. You can move it until the game it's on kicks off.</p></div>
+  <div class="card"><h3>Mortal lock</h3><p>One per week (one per round in the playoffs). It doubles the points if you're right and costs 3 if you're wrong. You can move it until the game it's on kicks off.</p></div>
   <div class="card"><h3>Season</h3><p>Points add up all season. The standings also split the season into thirds (weeks ${S.cfg.segments.map(s => s.join('–')).join(', ')}). </p></div>
   <div class="card"><h3>Preseason picks</h3><p>Before Week 1, everyone picks each division winner and three wild cards per conference. They can't be changed once the season starts.</p>
   <ul><li><b>3 points</b> for each correct division winner, and for each correct wild card (any of the three wild-card slots).</li>
@@ -506,7 +512,8 @@ function viewRules(){
   <div class="card"><h3>Playoffs</h3><p>Same picks and points, one round at a time. One mortal lock per round.</p></div>
   <div class="card"><h3>Survivor</h3><p>Pick one team to win each week. Lose, or miss a week, and you're out. You can use each team only once.</p>
   <p>If everyone still alive loses in the same week, that week is skipped and nobody's out. The teams picked that week are still used up.</p></div>
-  <div class="card"><h3>The sheet</h3><p>The Google Sheet is still the official record. The app saves your picks into your column there.${S.cfg.sheetId ? ` <a href="https://docs.google.com/spreadsheets/d/${esc(S.cfg.sheetId)}/edit" target="_blank" rel="noopener">Open the sheet</a>.` : ''}</p></div>`;
+  <div class="card"><h3>Lines</h3><p>Lines post on their own every Wednesday at noon ET for that week's games. If ESPN has no line on a game at noon, it gets one as soon as ESPN posts it, before kickoff. A line never changes once it's posted, unless the commish fixes a mistake before that game kicks off.</p>
+  <p>Scores come from ESPN, and the app does the scoring, so there's nothing to grade by hand.</p></div>`;
 }
 
 function viewMe(){
@@ -521,10 +528,53 @@ function viewMe(){
       ${isNew ? '<label>Type it again<input name="pin2" inputmode="numeric" pattern="[0-9]*" minlength="4" maxlength="8" autocomplete="new-password" required></label>' : '<p class="small mute">Forgot it? The commish can reset it.</p>'}
       <button class="btn" type="submit">${isNew ? 'Save my PIN' : 'Sign in'}</button></form>`;
   } else if (S.me) h += `<p>You're <b>${esc(S.me)}</b>${S.pin ? ' and signed in' : ''}. <button class="link" data-act="signout">Sign out</button></p>`;
-  if (S.live) h += `<details class="card"><summary>Commish: reset someone's PIN</summary><form class="resetform">
-    <label>Name<select name="n">${ns.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
-    <label>Commish code<input name="admin" type="password" autocomplete="off" required></label><button class="btn" type="submit">Reset PIN</button></form></details>`;
+  if (S.live) h += `<p class="small"><a href="#commish">Commish page</a></p>`;
   return h;
+}
+
+/* ---------- commish ---------- */
+// Lines (post now from ESPN, fix one before kickoff), score adjustments and PIN resets. Needs the commish code,
+// which this phone remembers.
+function viewCommish(arg){
+  if (!S.live) return `<h2>Commish</h2><p class="empty">Can't reach the server right now.</p>`;
+  const ns = names();
+  if (!store.get('admin', null)) return `<h2>Commish</h2><form class="card adminform"><label>Commish code<input name="admin" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Open</button></form><p class="small mute">The code is ADMIN_CODE in the Apps Script.</p>`;
+  const wk = +arg || currentWeek(), w = S.weeks.find(x => x.week === wk), games = w?.games || [];
+  let h = weekNav('commish', wk) + `<h2>Commish</h2>`;
+  h += `<div class="card"><h3>Lines: ${esc(w?.label || 'Week ' + wk)}</h3>`;
+  if (!games.length) h += `<p class="small">No lines yet. ${nextPost()}</p>`;
+  else h += `<p class="small mute">A line can be fixed until that game kicks off. Write it like <i>SEA -3.5</i> or <i>PK</i>.</p>` + games.map((g, i) =>
+    `<form class="lineform row" data-i="${i}"><span class="lg">${g.round && wk > 18 ? `<small class="mute">${esc(g.round)}</small> ` : ''}${esc(g.away)} @ ${esc(g.home)}</span>
+      <input name="line" value="${esc(g.lineText)}" ${g.started ? 'disabled' : ''} aria-label="Line for ${esc(g.away)} at ${esc(g.home)}" autocapitalize="characters">
+      ${g.started ? '<span class="mute small">Kicked off</span>' : '<button class="btn sm" type="submit">Save</button>'}</form>`).join('');
+  h += `<p class="small">Lines post by themselves Wednesday at noon ET. If they're late, or a game is missing its line, this gets ESPN's lines now. It only fills in what's missing and never changes a posted line.</p>
+    <button class="btn" data-act="postlines" data-w="${wk}">Get ${wk > 18 ? 'this round\'s' : 'Week ' + wk} lines from ESPN now</button></div>`;
+  h += `<div class="card"><h3>Score adjustments</h3><p class="small mute">Adds to (or takes from) someone's total for a week, on top of what the app scores.</p>
+    <ul class="plist">${(S.adj || []).map(a => `<li><span>Week ${a.week} · ${esc(a.name)}</span><span>${a.pts > 0 ? '+' : ''}${a.pts}${a.note ? ` <small class="mute">${esc(a.note)}</small>` : ''}</span><button class="link" data-act="unadjust" data-row="${a.row}">Remove</button></li>`).join('') || '<li class="mute">None</li>'}</ul>
+    <form class="adjform grid2"><label>Week<input name="week" type="number" min="1" max="22" value="${wk}" required></label>
+      <label>Name<select name="n">${ns.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
+      <label>Points<input name="pts" type="number" step="1" required></label><label>Why<input name="note" maxlength="200"></label>
+      <button class="btn" type="submit">Add adjustment</button></form></div>`;
+  h += `<div class="card"><h3>Reset a PIN</h3><form class="resetform"><label>Name<select name="n">${ns.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
+    <button class="btn" type="submit">Reset PIN</button></form><p class="small mute">They choose a new PIN the next time they pick their name.</p></div>
+    <p class="small"><button class="link" data-act="adminout">Forget the commish code on this phone</button></p>`;
+  return h;
+}
+// ESPN's lines for an app week (playoffs: the next round still to start) → {week, games:[{away, home, kickoff, line}]}
+async function espnLines(wk){
+  const pull = async (type, n) => ((await getJSON(`${ESPN}/scoreboard?dates=${S.cfg.season}&seasontype=${type}&week=${n}`)).events || []).map(e => {
+    const c = e.competitions[0], a = c.competitors.find(x => x.homeAway === 'away'), h = c.competitors.find(x => x.homeAway === 'home');
+    const d = String(c.odds?.[0]?.details || '').trim(), m = d.match(/^([A-Za-z]{2,4})\s*-\s*(\d+(?:\.\d+)?)$/);
+    return {away: Sc.team(a.team.abbreviation), home: Sc.team(h.team.abbreviation), kickoff: e.date, pre: c.status.type.state === 'pre',
+      line: /^(even|pk|pick)/i.test(d) ? 'PK' : m ? `${Sc.team(m[1])} -${m[2]}` : ''};
+  }).filter(g => [g.away, g.home].every(t => /^[A-Z]{2,3}$/.test(t) && !['TBD', 'AFC', 'NFC'].includes(t)));
+  if (wk <= 18) return {week: wk, games: await pull(2, wk)};
+  for (const [i, n] of [1, 2, 3, 5].entries()){
+    const gs = await pull(3, n);
+    if (gs.some(g => g.pre)) return {week: 19 + i, games: gs};
+  }
+  return {week: wk, games: []};
 }
 
 /* ---------- actions ---------- */
@@ -544,10 +594,32 @@ function wire(){
     store.set('me', n); store.set('pin', pin); S.pending = null;
     toast(`Signed in as ${n}`); S.weeks = []; location.hash = '#picks'; load();
   };
+  const af = $('.adminform');
+  if (af) af.onsubmit = async e => {
+    e.preventDefault();
+    const code = af.admin.value, j = await post({action: 'admincheck', admin: code}).catch(() => ({ok: false, error: 'No connection'}));
+    if (!j.ok) return toast(j.error);
+    store.set('admin', code); render();
+  };
+  const admin = () => store.get('admin', '');
+  document.querySelectorAll('.lineform').forEach(lf => lf.onsubmit = async e => {
+    e.preventDefault();
+    const wk = +(location.hash.split('/')[1]) || currentWeek();
+    const j = await post({action: 'setline', admin: admin(), week: wk, game: +lf.dataset.i, line: lf.line.value}).catch(() => ({ok: false, error: 'No connection'}));
+    if (!j.ok) return toast(j.error);
+    lf.line.value = j.line; toast(`Line saved: ${j.line}`); load(true);
+  });
+  const jf = $('.adjform');
+  if (jf) jf.onsubmit = async e => {
+    e.preventDefault();
+    const j = await post({action: 'adjust', admin: admin(), week: +jf.week.value, name: jf.n.value, pts: +jf.pts.value, note: jf.note.value}).catch(() => ({ok: false, error: 'No connection'}));
+    if (!j.ok) return toast(j.error);
+    S.adj = j.adjustments; toast('Adjustment added'); render(); load(true);
+  };
   const rf = $('.resetform');
   if (rf) rf.onsubmit = async e => {
     e.preventDefault();
-    const j = await post({action: 'reset', name: rf.n.value, admin: rf.admin.value}).catch(() => ({ok: false, error: 'No connection'}));
+    const j = await post({action: 'reset', name: rf.n.value, admin: admin()}).catch(() => ({ok: false, error: 'No connection'}));
     toast(j.ok ? `${rf.n.value}'s PIN is cleared. They choose a new one next time.` : j.error);
     if (j.ok) load();
   };
@@ -560,6 +632,24 @@ async function act(a, el){
     S.pending = n; return render();
   }
   if (a === 'signout'){ store.set('me', null); store.set('pin', null); S.me = S.pin = null; S.weeks = []; return load(); }
+  if (a === 'adminout'){ store.set('admin', null); return render(); }
+  if (a === 'unadjust'){
+    const j = await post({action: 'unadjust', admin: store.get('admin', ''), row: +el.dataset.row}).catch(() => ({ok: false, error: 'No connection'}));
+    if (!j.ok) return toast(j.error);
+    S.adj = j.adjustments; toast('Adjustment removed'); render(); return load(true);
+  }
+  if (a === 'postlines'){
+    el.disabled = true; el.textContent = 'Getting lines from ESPN…';
+    try {
+      const L = await espnLines(+el.dataset.w);
+      if (!L.games.length) throw new Error('ESPN has no games for that week yet');
+      const j = await post({action: 'post', admin: store.get('admin', ''), week: L.week, games: L.games.map(({pre, ...g}) => g)});
+      if (!j.ok) throw new Error(j.error);
+      toast(j.changed.length ? `Posted ${j.changed.length} line${j.changed.length > 1 ? 's' : ''}` : 'Nothing was missing');
+      S.weeks = []; return load(true);
+    } catch (e) { toast(e.message || 'That didn\'t work'); el.disabled = false; el.textContent = 'Try again'; }
+    return;
+  }
   const wk = +(location.hash.split('/')[1]) || currentWeek(), w = S.weeks.find(x => x.week === wk), i = +el.dataset.i, g = w.games[i];
   const c = {...cell(w, S.me, i)};
   let text = c.text, lock = !!c.lock;

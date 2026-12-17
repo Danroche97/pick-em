@@ -162,3 +162,15 @@ nav#tabs a{font-size:12px}
 .fut .bar i.o-ats,.fut .bar i.p-hi{background:var(--ats-ink)}
 .fut .bar i.p-mid{background:light-dark(#d9a400,#e0b84a)}
 .fut .bar i.p-lo{background:var(--dog-ink)}
+
+/* commish page */
+.adminform input,.adjform input,.adjform select,.lineform input{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+.lineform{display:grid;grid-template-columns:1fr 7.5em auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.lineform input{margin:0;text-transform:uppercase}
+.lineform input:disabled{opacity:.6}
+.btn.sm{padding:8px 12px;min-height:44px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.grid2 .btn{grid-column:1/-1}
+.adminform .btn{margin-top:10px}
+.card > .btn{margin-top:4px}
+.grid2 label{font-weight:600}

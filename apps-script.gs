@@ -1,8 +1,14 @@
 /**
  * Pick 'Em app ↔ the pick 'em Google Sheet.
  *
- * The sheet stays the official record: the app reads the "Week N" and "Playoffs" tabs and writes
- * each person's picks into their own column (bold = mortal lock), the same way you type them now.
+ * The sheet is the app's database: nobody needs to open it. The app reads the "Week N" and "Playoffs"
+ * tabs and writes each person's picks into their own column (bold = mortal lock).
+ *
+ * Lines: every Wednesday at noon ET a GitHub Action saves ESPN's line for each game of the week to
+ * data/lines/<season>.json on the app's site. This script copies them into that week's tab (the empty
+ * template tab; in the Playoffs tab, under the round's heading) the next time anyone opens the app, and
+ * fills in a line that was missing at noon until that game kicks off. A line already in the tab is never
+ * changed, so lines don't move. The commish can also post a week or fix a line from the app's Commish page.
  *
  * Setup (once, about 5 minutes):
  *  1. Open the pick 'em sheet → Extensions → Apps Script.
@@ -26,7 +32,11 @@ const ADMIN_CODE = 'change-me';
 const SEASON = 2026;
 const ALIAS = {WSH:'WAS', ARZ:'ARI', JAC:'JAX', LA:'LAR', LVR:'LV', OAK:'LV', SD:'LAC', STL:'LAR', GNB:'GB', KAN:'KC',
   NWE:'NE', NOR:'NO', SFO:'SF', TAM:'TB', PHL:'PHI', PATS:'NE'};
-const SCHEDULE_URL = 'https://danroche97.github.io/pick-em/data/schedule.json';   // every kickoff, refreshed daily by a GitHub Action
+const SITE = 'https://danroche97.github.io/pick-em/';
+const SCHEDULE_URL = SITE + 'data/schedule.json';                // every kickoff, refreshed daily by a GitHub Action
+const LINES_URL = SITE + 'data/lines/' + SEASON + '.json';       // the posted lines, saved Wednesdays at noon ET
+const CONFIG_URL = SITE + 'config.json';                         // the players
+const ROUNDS = {19: /^wild/i, 20: /^div/i, 21: /^(champ|conf)/i, 22: /^(sb|super)/i};   // app week → Playoffs tab heading
 
 function team_(t) { t = String(t || '').toUpperCase().replace(/[^A-Z]/g, ''); return ALIAS[t] || t; }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -122,6 +132,102 @@ function onEdit(e) {
   try { CacheService.getScriptCache().remove('tab:' + e.range.getSheet().getSheetId()); } catch (err) {}
 }
 
+/* ---------- posting lines into the tabs ---------- */
+function fetchJson_(url, key, secs) {
+  const c = CacheService.getScriptCache(), hit = key && c.get(key);
+  if (hit) return JSON.parse(hit);
+  const res = UrlFetchApp.fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(), {muteHttpExceptions: true});
+  if (res.getResponseCode() !== 200) throw new Error(url + ' answered ' + res.getResponseCode());
+  const txt = res.getContentText();
+  if (key) try { c.put(key, txt, secs); } catch (err) {}
+  return JSON.parse(txt);
+}
+function lines_() { try { return fetchJson_(LINES_URL, 'lines', 300); } catch (err) { return {weeks: {}}; } }
+function players_() { try { return fetchJson_(CONFIG_URL, 'config', 3600).players || []; } catch (err) { return []; } }
+
+const kickText_ = iso => Utilities.formatDate(new Date(iso), 'America/New_York', 'EEE h:mma').toUpperCase();
+function tabFor_(week) { return tabs_().find(t => week > 18 ? t.post : t.week === week); }
+
+// Writes games [{away, home, kickoff, line}] into a week's tab: a game already there only gets its line filled
+// in if that cell is blank (and it hasn't kicked off); a new game goes in the first empty row of the week (or of
+// its round in the Playoffs tab). Returns what changed.
+function postGames_(week, games) {
+  const t = tabFor_(week);
+  if (!t) return {ok: false, error: 'No tab for ' + (week > 18 ? 'the playoffs' : 'Week ' + week) + ' in the sheet'};
+  const sh = t.sh, v = sh.getDataRange().getDisplayValues(), d = readTab_(t), now = Date.now(), done = [];
+  if (!d.names.length) return {ok: false, error: 'Couldn\'t find the names row on ' + t.label};
+  const first = Math.min.apply(null, d.names.map(n => d.cols[n])), resCol = first - 1;
+  // where this week's (round's) game rows are: from the "Away" row (or the round's heading) to the totals or next heading
+  let start = v.findIndex(r => /^away$/i.test(String(r[1]).trim())) + 1, end = v.findIndex(r => /points w\/o ml/i.test(r[resCol] || ''));
+  if (end < 0) end = v.length;
+  if (week > 18) {
+    const h = v.findIndex((r, i) => i >= start && i < end && ROUNDS[week].test(String(r[0]).trim()) && !r[1]);
+    if (h < 0) return {ok: false, error: 'No ' + ['Wild Card', 'Divisional', 'Championship', 'SB'][week - 19] + ' heading in the Playoffs tab'};
+    start = h + 1;
+    const nx = v.findIndex((r, i) => i >= start && i < end && r[0] && !r[1] && !r[2] && isNaN(+r[0]));
+    if (nx >= 0) end = nx;
+  }
+  // add anyone missing from the names row (e.g. a new player), right after the last name
+  const hi = v.findIndex(r => d.names.every(n => r[d.cols[n]] === n));
+  let last = Math.max.apply(null, d.names.map(n => d.cols[n]));
+  players_().forEach(p => {
+    if (d.cols[p] != null || hi < 0) return;
+    if (String(v[hi][last + 1] || '').trim()) return;
+    last++; sh.getRange(hi + 1, last + 1).setValue(p); done.push('added ' + p);
+  });
+  let prev = '';
+  games.slice().sort((a, b) => String(a.kickoff).localeCompare(String(b.kickoff))).forEach(g => {
+    const started = g.kickoff && now >= Date.parse(g.kickoff);
+    let r = -1;
+    for (let i = start; i < end; i++) if ((team_(v[i][1]) === g.away && team_(v[i][2]) === g.home) || (team_(v[i][1]) === g.home && team_(v[i][2]) === g.away)) { r = i; break; }
+    if (r >= 0) {
+      if (g.line && !String(v[r][3]).trim() && !started) { sh.getRange(r + 1, 4).setNumberFormat('@').setValue(g.line); v[r][3] = g.line; done.push(g.away + '@' + g.home + ' ' + g.line); }
+      return;
+    }
+    for (let i = start; i < end; i++) if (!String(v[i][1]).trim() && !String(v[i][2]).trim()) { r = i; break; }
+    if (r < 0) { sh.insertRowBefore(end + 1); v.splice(end, 0, v[end - 1].map(() => '')); r = end; end++; }
+    const when = g.kickoff ? kickText_(g.kickoff) : '';
+    sh.getRange(r + 1, 1, 1, 4).setNumberFormat('@').setValues([[when === prev ? '' : when, g.away, g.home, g.line || '']]);
+    prev = when; v[r][0] = when; v[r][1] = g.away; v[r][2] = g.home; v[r][3] = g.line || '';
+    done.push(g.away + '@' + g.home + ' ' + (g.line || 'no line yet'));
+  });
+  if (done.length) { SpreadsheetApp.flush(); CacheService.getScriptCache().remove(tabKey_(t)); }
+  return {ok: true, week, changed: done};
+}
+
+// Copies newly posted lines into the tabs. Cheap when nothing's new: the lines file is checked every 5 minutes.
+function sync_() {
+  const L = lines_(), sig = JSON.stringify(L.weeks || {}).length + ':' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(L.weeks || {})));
+  const c = CacheService.getScriptCache();
+  if (c.get('synced') === sig) return;
+  const lk = LockService.getScriptLock();
+  if (!lk.tryLock(5000)) return;
+  try {
+    const log = [];
+    Object.keys(L.weeks || {}).forEach(w => {
+      const games = (L.weeks[w].games || []).filter(g => !g.kickoff || Date.now() < Date.parse(g.kickoff) + 864e5 * 3);
+      if (games.length) { const r = postGames_(+w, games); if (!r.ok || r.changed.length) log.push('Week ' + w + ': ' + (r.error || r.changed.join(', '))); }
+    });
+    if (log.length) console.log(log.join('\n'));
+    c.put('synced', sig, 21600);
+  } finally { lk.releaseLock(); }
+}
+function syncNow() { CacheService.getScriptCache().removeAll(['synced', 'lines']); sync_(); }   // run by hand from the editor if needed
+
+/* ---------- commish adjustments ---------- */
+function adjTab_(make) {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Adjustments');
+  if (!sh && make) { sh = ss.insertSheet('Adjustments'); sh.appendRow(['Week', 'Name', 'Points', 'Why', 'Added']); sh.setFrozenRows(1); }
+  return sh;
+}
+function adjustments_() {
+  const sh = adjTab_(false);
+  if (!sh) return [];
+  return sh.getDataRange().getDisplayValues().slice(1).map((r, i) => ({row: i + 2, week: +r[0], name: r[1], pts: +r[2], note: r[3]}))
+    .filter(a => a.week && a.name && !isNaN(a.pts));
+}
+
 /* ---------- PINs ---------- */
 function pinKey_(name) { return 'pin:' + String(name).toLowerCase(); }
 function hash_(name, pin) {
@@ -152,11 +258,13 @@ function season_(me, fresh) {
   });
   const pins = {};
   Object.keys(props_().getProperties()).forEach(k => { if (k.indexOf('pin:') === 0) pins[k.slice(4)] = true; });
-  return {ok: true, season: SEASON, now: new Date().toISOString(), weeks: out, pinSet: pins};
+  return {ok: true, season: SEASON, now: new Date().toISOString(), weeks: out, pinSet: pins, adjustments: adjustments_(),
+    posted: Object.keys(lines_().weeks || {}).map(Number)};
 }
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  try { sync_(); } catch (err) { console.warn(err); }
   const me = p.name && auth_(p.name, p.pin) ? p.name : null;
   const res = season_(me, p.fresh === '1');
   res.me = me;
@@ -169,10 +277,9 @@ function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return out_({ok: false, error: 'Bad request'}); }
   const P = props_();
-  if (b.action === 'reset') {
+  if (['reset', 'admincheck', 'setline', 'post', 'adjust', 'unadjust'].indexOf(b.action) >= 0) {
     if (ADMIN_CODE === 'change-me' || b.admin !== ADMIN_CODE) return out_({ok: false, error: 'Wrong commish code'});
-    P.deleteProperty(pinKey_(b.name));
-    return out_({ok: true});
+    return out_(admin_(b));
   }
   if (!b.name) return out_({ok: false, error: 'Pick your name first'});
   if (b.action === 'claim') {
@@ -189,6 +296,50 @@ function doPost(e) {
   if (b.action === 'pick') return out_(pick_(b));
   return out_({ok: false, error: 'Unknown action'});
 }
+
+function admin_(b) {
+  if (b.action === 'admincheck') return {ok: true};
+  if (b.action === 'reset') { props_().deleteProperty(pinKey_(b.name)); return {ok: true}; }
+  const lk = LockService.getScriptLock(); lk.waitLock(15000);
+  try {
+    if (b.action === 'post') {             // {week, games:[{away, home, kickoff, line}]}: the commish's "Post lines now"
+      const games = (b.games || []).map(g => ({away: team_(g.away), home: team_(g.home), kickoff: g.kickoff, line: lineOk_(g.line) ? lineNorm_(g.line) : ''}));
+      if (!games.length) return {ok: false, error: 'No games to post'};
+      return postGames_(+b.week, games);
+    }
+    if (b.action === 'setline') {          // {week, game: index in the tab, line: "SEA -3.5" | "PK"}
+      const t = tabs_().find(x => x.week === +b.week);
+      if (!t) return {ok: false, error: 'No tab for that week'};
+      const d = attach_(t, readTab_(t)), g = d.games[+b.game];
+      if (!g) return {ok: false, error: 'That game is not on the sheet any more. Refresh.'};
+      if (g.started) return {ok: false, error: 'That game has kicked off. Its line is set.'};
+      const line = lineNorm_(b.line);
+      if (!lineOk_(line) || (line !== 'PK' && [g.away, g.home].indexOf(line.split(' ')[0]) < 0)) return {ok: false, error: 'Write the line like "' + g.home + ' -3.5" or "PK"'};
+      t.sh.getRange(g.r, 4).setNumberFormat('@').setValue(line);
+      SpreadsheetApp.flush(); CacheService.getScriptCache().remove(tabKey_(t));
+      return {ok: true, line};
+    }
+    if (b.action === 'adjust') {           // {week, name, pts, note}
+      if (!(+b.week >= 1) || !b.name || !+b.pts) return {ok: false, error: 'Give a week, a name and the points'};
+      adjTab_(true).appendRow([+b.week, String(b.name), +b.pts, String(b.note || '').slice(0, 200), new Date()]);
+      return {ok: true, adjustments: adjustments_()};
+    }
+    if (b.action === 'unadjust') {         // {row}
+      const sh = adjTab_(false), a = adjustments_().find(x => x.row === +b.row);
+      if (!sh || !a) return {ok: false, error: 'That adjustment is gone. Refresh.'};
+      sh.deleteRow(a.row);
+      return {ok: true, adjustments: adjustments_()};
+    }
+  } finally { lk.releaseLock(); }
+  return {ok: false, error: 'Unknown action'};
+}
+function lineNorm_(x) {
+  x = String(x || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (/^(PK|PICK|EVEN)$/.test(x)) return 'PK';
+  const m = x.match(/^([A-Z]{2,4}) ?-(\d+(?:\.\d)?)$/);
+  return m ? team_(m[1]) + ' -' + m[2] : x;
+}
+function lineOk_(x) { return /^([A-Z]{2,3} -\d+(\.\d)?|PK)$/.test(lineNorm_(x)); }
 
 // b = {name, week, game: index in the tab, text: "SEA -3.5" | "NE ML" | "", lock: true|false}
 function pick_(b) {

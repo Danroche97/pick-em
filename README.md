@@ -2,7 +2,11 @@
 
 A phone app for our NFL pick 'em, served by GitHub Pages at `https://danroche97.github.io/pick-em/`. It's a web app that installs to the home screen (iPhone: Safari → Share → Add to Home Screen; Android: Chrome → ⋮ → Install app), so there's no App Store and nothing to pay for. Plain HTML and JavaScript, no build step.
 
-The Google Sheet stays the official record. The commish still types the lines into each "Week N" tab on Wednesday. The app reads those lines, saves each person's picks into their own column (bold = mortal lock), and scores everything from ESPN's final scores.
+The app runs the whole pool. Nobody needs to open the Google Sheet any more: it's the app's database behind the scenes, run by its Apps Script.
+
+- **Lines post by themselves** every Wednesday at noon ET (from Week 16 of 2026, `appLinesFrom` in `config.json`): the **Post lines** Action saves ESPN's line (DraftKings) for each of that week's games to `data/lines/<season>.json`, and the script copies them into that week's tab the next time anyone opens the app. A game with no line at noon gets one as soon as ESPN has it, before kickoff. A posted line never changes.
+- Picks are saved into each person's column (bold = mortal lock). Everything is scored from ESPN's final scores.
+- The commish has a **Commish page** (👤 → Commish page, needs `ADMIN_CODE`): fix a line before kickoff, get the lines from ESPN right now if the Action is late, add or remove score adjustments, and reset PINs.
 
 ## Screens
 
@@ -17,7 +21,7 @@ The Google Sheet stays the official record. The commish still types the lines in
 
 0. **Put it online.** In this repo: Settings → Pages → Build and deployment → Source: *Deploy from a branch*, branch `main`, folder `/ (root)`. The app is live at the address above a minute later.
 1. **Connect the sheet.** Open the pick 'em sheet → Extensions → Apps Script. Paste in `apps-script.gs`, change `ADMIN_CODE`, then Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone). Copy the URL into `config.json` → `appsScriptUrl`.
-2. **Everyone picks their name** (👤 in the app) and chooses a 4 to 8 digit PIN. The PIN is what stops someone else from changing your picks. Forgotten PINs: the commish resets them on that same screen with `ADMIN_CODE`.
+2. **Everyone picks their name** (👤 in the app) and chooses a 4 to 8 digit PIN. The PIN is what stops someone else from changing your picks. Forgotten PINs: the commish resets them on the Commish page.
 3. Optional: once everyone's using the app, set the sheet back to private (Share → Restricted). The script still reads and writes it. Leave link-viewing on if you want to keep running `tools/import-sheet.mjs` and `tools/audit.mjs`.
 
 Until step 1 is done, the app is read-only and shows the saved copy in `data/2026.json`.
@@ -43,8 +47,10 @@ A pick is "TEAM -3.5" / "TEAM +3.5" (against the spread) or "TEAM ML" / just "TE
 
 ## Commish
 
-- `adjustments` in `config.json` changes a week's total by hand, e.g. to keep the sheet's call on a disputed pick:
+- Score adjustments are added on the Commish page (they're kept in the sheet's "Adjustments" tab). `adjustments` in `config.json` works too:
   `{"week": 8, "name": "Jerry", "pts": -4, "note": "Kept the sheet's score"}`
+- Lines: `tools/post-lines.mjs` (run by `.github/workflows/lines.yml` every hour on Wednesday afternoons ET, and every 3 hours Thursday to Sunday to fill in missing lines). Run the **Post lines** Action by hand with "force" ticked to post the next week now. The script fills the empty "Week N" template tab (and, in the playoffs, the rows under each round's heading in the "Playoffs" tab), adding rows if a week has more games than the template. If a tab is missing, add it like the others.
+- If lines don't show up: in the Apps Script editor, run `syncNow`, or use "Get lines from ESPN now" on the Commish page.
 - `NODE_USE_ENV_PROXY=1 node tools/import-sheet.mjs` refreshes `data/2026.json` from the sheet and ESPN (the archive and the read-only fallback). It never saves a pick for a game that hasn't kicked off.
 - `data/schedule.json` (every kickoff, from ESPN) is refreshed daily by the **Update schedule** Action. The sheet's script uses it as a backup when Google can't reach ESPN.
 - `node tools/audit.mjs [--colors]` checks the sheet's hand scoring against the app's: mistyped results, picks with the wrong sign, more than one bold pick in a week, and every total that differs.
