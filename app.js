@@ -191,8 +191,13 @@ function render(){
   const [t, arg] = (location.hash.slice(1) || 'picks').split('/');
   const v = VIEWS[t] || viewPicks;
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.t === t || (!VIEWS[t] && a.dataset.t === 'picks')));
+  const y = window.scrollY, same = S.lastHash === location.hash;
+  S.lastHash = location.hash;
   $('#view').innerHTML = v(arg);
-  $('.weeknav [aria-current]')?.scrollIntoView({inline: 'center', block: 'nearest'});
+  if (same) window.scrollTo(0, y);
+  // centre the current week's chip by scrolling only the chip row, never the page
+  const nav = $('.weeknav'), chip = nav?.querySelector('[aria-current]');
+  if (chip) nav.scrollLeft += chip.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - chip.offsetWidth) / 2;
   wire();
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });

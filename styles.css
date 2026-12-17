@@ -54,7 +54,7 @@ nav#tabs a[aria-current]{color:light-dark(#b26b00,var(--gold))}
 .warn{color:var(--dog-ink);font-weight:600}
 code{font-size:13px}
 
-#toast{position:fixed;left:50%;bottom:calc(76px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:9;max-width:calc(100vw - 32px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#toast{pointer-events:none;position:fixed;left:50%;bottom:calc(76px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:9;max-width:calc(100vw - 32px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
 
 /* week chips */
 .weeknav{display:flex;gap:6px;overflow-x:auto;padding:14px 0 4px;scrollbar-width:none;scroll-snap-type:x proximity}
