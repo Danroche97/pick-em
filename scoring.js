@@ -20,8 +20,9 @@
   const team = t => { t = String(t || '').toUpperCase().replace(/[^A-Z]/g, ''); return ALIAS[t] || t; };
   const POINTS = {reg:{dog:3, ats:2, fav:1, miss:0}, lock:{dog:6, ats:4, fav:2, miss:-3}};
 
-  // "SEA -3.5" → {fav:'SEA', line:3.5}; "PK" → line 0
+  // "SEA -3.5" → {fav:'SEA', line:3.5}; "PK" or "EVEN" → {fav:null, line:0} (straight-up picks only)
   function parseLine(s){
+    if (/^\s*(pk|pick|pick'?em|even)\s*$/i.test(String(s || ''))) return {fav: null, line: 0};
     const m = String(s || '').trim().match(/^([A-Za-z]{2,4})\s*-?\s*(\d+(?:\.\d+)?)?/);
     if (!m) return null;
     return {fav: team(m[1]), line: m[2] != null ? +m[2] : 0};

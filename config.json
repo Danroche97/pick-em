@@ -29,5 +29,6 @@
       18
     ]
   ],
-  "survivorChampion": "DR"
+  "survivorChampion": "DR",
+  "appLinesFrom": 16
 }
