@@ -208,7 +208,7 @@ function playoffBonus(){
 }
 
 /* ---------- views ---------- */
-const VIEWS = {preseason: viewPreseason, picks: viewPicks, weeks: viewWeeks, standings: viewStandings, survivor: viewSurvivor, rules: viewRules, me: viewMe, commish: viewCommish};
+const VIEWS = {preseason: viewPreseason, picks: viewPicks, weeks: viewWeeks, standings: viewStandings, survivor: viewSurvivor, rules: viewRules, me: viewMe, commish: viewCommish, history: viewHistory};
 function render(){
   if (!S.cfg || !S.weeks) return;
   const [t, arg] = (location.hash.slice(1) || 'picks').split('/');
@@ -534,6 +534,102 @@ function viewMe(){
       <button class="btn" type="submit">${isNew ? 'Save my PIN' : 'Sign in'}</button></form>`;
   } else if (S.me) h += `<p>You're <b>${esc(S.me)}</b>${S.pin ? ' and signed in' : ''}. <button class="link" data-act="signout">Sign out</button></p>`;
   if (S.live) h += `<p class="small"><a href="#commish">Commish page</a></p>`;
+  return h;
+}
+
+/* ---------- history ---------- */
+// Every season on record (data/history.json, from the old sheets) plus this one so far.
+async function loadHistory(){
+  if (S.histLoading) return;
+  S.histLoading = true;
+  try { S.hist = await getJSON('data/history.json'); }
+  catch (e) { S.hist = {seasons: [], error: e.message}; }
+  if (/^#history/.test(location.hash)) render();
+}
+function histStats(){
+  const done = S.weeks.filter(w => w.games?.length && w.games.every(g => g.final) && w.week <= 18);
+  const cur = PickemHistory.fromWeeks(S.cfg.season, names(), S.weeks);
+  const rows = season();
+  cur.standings = {weekly: Object.fromEntries(done.map(w => [w.week, Object.fromEntries(rows.map(r => [r.n, r.weeks[w.week]?.total ?? 0]))]))};
+  const past = S.hist.seasons.filter(x => x.season < S.cfg.season);
+  const key = past.length + ':' + cur.games.length + ':' + JSON.stringify(cur.standings.weekly).length;
+  if (S.histKey !== key){ S.histKey = key; S.histData = PickemHistory.compute([...past, cur.games.length ? cur : null].filter(Boolean)); }
+  return S.histData;
+}
+const pc = x => x == null ? '–' : (100 * x).toFixed(1) + '%';
+const ord = k => k + (['th', 'st', 'nd', 'rd'][k % 100 > 10 && k % 100 < 14 ? 0 : k % 10] || 'th');
+const wk = (season, w) => `${season} ${PickemHistory.wkLabel(w).replace('Week ', 'Wk ')}`;
+function viewHistory(arg){
+  if (!S.hist){ loadHistory(); return `<h2>History</h2><p class="empty">Loading every season…</p>`; }
+  if (!S.hist.seasons.length) return `<h2>History</h2><p class="empty">No old seasons yet.</p>`;
+  const H = histStats(), years = S.hist.seasons.map(x => x.season).concat(S.cfg.season);
+  const first = Math.min(...years), missing = [];
+  for (let y = first; y < S.cfg.season; y++) if (!years.includes(y)) missing.push(y);
+  const who = arg && H.people.find(p => p.n === decodeURIComponent(arg));
+  const chips = `<div class="weeknav" role="navigation" aria-label="People"><a href="#history" class="chip"${who ? '' : ' aria-current="page"'}>Everyone</a>${H.people.map(p =>
+    `<a href="#history/${encodeURIComponent(p.n)}" class="chip"${who?.n === p.n ? ' aria-current="page"' : ''}>${esc(p.n)}</a>`).join('')}</div>`;
+  if (who) return chips + personCard(H, who);
+  const R = H.records, fact = (label, big, line) => `<div class="card"><span class="small mute">${label}</span><b>${big}</b>${line}</div>`;
+  let h = chips + `<h2>History</h2><p class="small mute">${first}–${S.cfg.season} from the old sheets${missing.length ? ` (no sheet for ${missing.join(', ')})` : ''}. Through 2018 every pick was straight up for a point; lines and mortal locks came in 2019. Points and champions are each year's own sheet totals, bonus points included. Who was right is checked against ESPN's final scores.</p>`;
+  // trophy case
+  h += `<h2>Champions</h2><div class="tablewrap"><table class="tbl"><thead><tr><th>Year</th><th>Champion</th><th>Pts</th><th>Runner-up</th></tr></thead><tbody>`;
+  for (const c of [...H.champions].reverse()){
+    const ru = c.rows.find(r => r.rank > 1);
+    h += c.live ? `<tr><td>${c.season}</td><td><i>${esc(c.rows[0]?.n || '')} leads</i></td><td>${c.rows[0]?.total ?? ''}</td><td class="mute">in progress</td></tr>`
+      : `<tr><td>${c.season}</td><td>🏆 <b>${c.champ.map(esc).join(' & ')}</b></td><td>${c.rows[0].total}</td><td>${ru ? `${esc(ru.n)} <span class="mute">−${c.rows[0].total - ru.total}</span>` : ''}</td></tr>`;
+  }
+  h += `</tbody></table></div>`;
+  // all-time table
+  h += `<h2>All-time</h2><div class="gridwrap" tabindex="0" role="region" aria-label="All-time table"><table class="grid"><thead><tr><th></th><th>🏆</th><th>Yrs</th><th>Avg finish</th><th>Right</th><th>🔒 W-L</th><th>🔒 pts</th><th>Weekly highs</th></tr></thead><tbody>`;
+  for (const p of H.people) h += `<tr><th><a href="#history/${encodeURIComponent(p.n)}">${esc(p.n)}</a></th><td>${p.titles || ''}</td><td>${p.seasons.length}</td><td>${p.avgFinish ? p.avgFinish.toFixed(1) : '–'}</td><td>${pc(p.pct)}</td><td>${p.lockW + p.lockL ? `${p.lockW}-${p.lockL}` : '–'}</td><td>${p.lockW + p.lockL ? (p.lockPts > 0 ? '+' : '') + p.lockPts : '–'}</td><td>${p.weekWins}</td></tr>`;
+  h += `</tbody></table></div><p class="small mute">Right = picks that won (straight up) or covered, out of picks made, every season. Weekly highs = weeks with the top score (ties count). Tap a name for their page.</p>`;
+  // records
+  const bw = R.bestWeek[0], ww = R.worstWeek[0], sw = R.bestSuWeek[0], bs = R.bestSeason[0], bp = R.bestPct[0], wp = R.worstPct[0], st = R.streak[0];
+  const ls = R.lockStreak[0], lk = R.lockSkid[0], bl = R.blowout[0], ph = R.photo[0];
+  h += `<h2>Records</h2><div class="facts">
+    ${bw ? fact('Best week', bw.pts, `${esc(bw.n)}, ${wk(bw.season, bw.w)}`) : ''}
+    ${ww ? fact('Worst week', ww.pts, `${esc(ww.n)}, ${wk(ww.season, ww.w)}`) : ''}
+    ${sw ? fact('Most right in a week (straight-up years)', sw.pts, `${esc(sw.n)}, ${wk(sw.season, sw.w)}`) : ''}
+    ${bs ? fact('Best season (since 2019)', bs.total, `${esc(bs.n)}, ${bs.season}`) : ''}
+    ${bp ? fact('Best season, right', pc(bp.pct), `${esc(bp.n)}, ${bp.season} (${bp.W}-${bp.L})`) : ''}
+    ${wp ? fact('Worst season, right', pc(wp.pct), `${esc(wp.n)}, ${wp.season} (${wp.W}-${wp.L})`) : ''}
+    ${st ? fact('Hottest streak', `${st.len} in a row`, `${esc(st.n)}, ${st.season}, ending ${st.end}`) : ''}
+    ${ls ? fact('Mortal lock streak', `${ls.lockStreak.len} straight`, `${esc(ls.n)}, ending ${ls.lockStreak.season} ${ls.lockStreak.end}`) : ''}
+    ${lk ? fact('Mortal lock skid', `${lk.lockSkid.len} straight`, `${esc(lk.n)}, ending ${lk.lockSkid.season} ${lk.lockSkid.end}`) : ''}
+    ${bl ? fact('Biggest title win', `by ${bl.margin}`, `${bl.champ.map(esc).join(' & ')}, ${bl.season}`) : ''}
+    ${ph ? fact('Closest title race', ph.margin ? `by ${ph.margin}` : 'a tie', `${ph.champ.map(esc).join(' & ')}, ${ph.season}`) : ''}</div>`;
+  h += `<div class="card"><h3>Top weeks (since 2019)</h3><ol class="small">${R.bestWeek.map(r => `<li><b>${r.pts}</b> ${esc(r.n)}, ${wk(r.season, r.w)}</li>`).join('')}</ol>
+    <h3>Rock bottom</h3><ol class="small">${R.worstWeek.map(r => `<li><b>${r.pts}</b> ${esc(r.n)}, ${wk(r.season, r.w)}</li>`).join('')}</ol></div>`;
+  if (R.upsets.length) h += `<div class="card"><h3>Biggest upsets called</h3><p class="small mute">Underdogs taken straight up that won outright.</p><ol class="small">${R.upsets.map(u =>
+    `<li><b>${esc(u.team)} +${u.line}</b> over ${esc(u.opp)}, ${u.score}${u.lock ? ' 🔒' : ''} · ${esc(u.n)}, ${wk(u.season, u.w)}</li>`).join('')}</ol></div>`;
+  // the crowd
+  const C = H.crowd, last = C.big.slice(-5).reverse();
+  if (C.n) h += `<div class="card"><h3>When you all agree</h3><p>When at least 3 in 4 of you took the same team, that team won <b>${pc(C.W / (C.W + C.L))}</b> of the time (${C.W}-${C.L}).</p>
+    ${C.big.length ? `<p class="small">Everyone on the same team and it lost: <b>${C.big.length}</b> times. Latest:</p><ul class="small">${last.map(b => `<li>${esc(b.team)} lost to ${esc(b.opp)} ${b.score} · ${wk(b.season, b.w)}</li>`).join('')}</ul>` : ''}</div>`;
+  // teams
+  const T = H.teams, top = T.filter(t => t.n >= 60);
+  h += `<div class="card"><h3>Teams</h3><p class="small">Most backed: ${T.slice(0, 5).map(t => `<b>${t.t}</b> ${t.n}`).join(' · ')}</p>
+    <p class="small">Best to back: ${[...top].sort((a, b) => b.pct - a.pct).slice(0, 3).map(t => `<b>${t.t}</b> ${pc(t.pct)}`).join(' · ')}</p>
+    <p class="small">Worst to back: ${[...top].sort((a, b) => a.pct - b.pct).slice(0, 3).map(t => `<b>${t.t}</b> ${pc(t.pct)}`).join(' · ')}</p></div>`;
+  return h;
+}
+function personCard(H, p){
+  const fin = p.finishes, others = Object.entries(p.h2h).sort((a, b) => (b[1].W + b[1].L + b[1].T) - (a[1].W + a[1].L + a[1].T));
+  let h = `<h2>${esc(p.n)}</h2><div class="facts">
+    <div class="card"><span class="small mute">Titles</span><b>${p.titles}</b>${p.podiums} top-3 finish${p.podiums === 1 ? '' : 'es'}</div>
+    <div class="card"><span class="small mute">Right</span><b>${pc(p.pct)}</b>${p.W}-${p.L}${p.Pu ? `-${p.Pu}` : ''}</div>
+    <div class="card"><span class="small mute">Mortal locks</span><b>${p.lockW + p.lockL ? `${p.lockW}-${p.lockL}` : '–'}</b>${p.lockW + p.lockL ? `${p.lockPts > 0 ? '+' : ''}${p.lockPts} pts` : 'none on record'}</div>
+    <div class="card"><span class="small mute">Weekly highs</span><b>${p.weekWins}</b>in ${p.weeks} weeks</div>
+    ${p.fav ? `<div class="card"><span class="small mute">Most backed</span><b>${p.fav.t}</b>${p.fav.n} times, ${p.fav.W}-${p.fav.L}</div>` : ''}
+    ${p.luckiest ? `<div class="card"><span class="small mute">Lucky charm</span><b>${p.luckiest.t}</b>${pc(p.luckiest.pct)} right (${p.luckiest.W}-${p.luckiest.L})</div>` : ''}
+    ${p.kryptonite ? `<div class="card"><span class="small mute">Kryptonite</span><b>${p.kryptonite.t}</b>${pc(p.kryptonite.pct)} right (${p.kryptonite.W}-${p.kryptonite.L})</div>` : ''}
+    ${p.dogWins ? `<div class="card"><span class="small mute">Upsets called</span><b>${p.dogWins}</b>underdogs that won outright (since 2019)</div>` : ''}</div>`;
+  h += `<h3>Every season</h3><div class="tablewrap"><table class="tbl"><thead><tr><th>Year</th><th>Finish</th><th>Pts</th><th>Right</th></tr></thead><tbody>${[...H.champions].reverse().map(c => {
+    const r = c.rows.find(x => x.n === p.n);
+    return r ? `<tr><td>${c.season}</td><td>${c.live ? `<i>${ord(r.rank)} so far</i>` : `${r.rank === 1 ? '🏆 ' : ''}${ord(r.rank)} of ${c.rows.length}`}</td><td>${r.total}</td><td>${pc(r.pct)}</td></tr>` : '';
+  }).join('')}</tbody></table></div>`;
+  h += `<h3>Head to head</h3><p class="small mute">Weeks ${esc(p.n)} outscored them, and weeks they outscored ${esc(p.n)}.</p><div class="tablewrap"><table class="tbl"><thead><tr><th></th><th>Won</th><th>Lost</th><th>Tied</th></tr></thead><tbody>${others.map(([o, r]) =>
+    `<tr><td><a href="#history/${encodeURIComponent(o)}">${esc(o)}</a></td><td class="${r.W > r.L ? 'hi' : ''}">${r.W}</td><td>${r.L}</td><td>${r.T}</td></tr>`).join('')}</tbody></table></div>`;
   return h;
 }
 

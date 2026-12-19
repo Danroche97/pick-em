@@ -30,5 +30,39 @@
     ]
   ],
   "survivorChampion": "DR",
-  "appLinesFrom": 16
+  "appLinesFrom": 16,
+  "history": [
+    {
+      "season": 2015,
+      "sheetId": "1hkEfSyKgKhuttK9r1UAs-EOTKmC8WCb92sRTR3xXC40"
+    },
+    {
+      "season": 2016,
+      "sheetId": "1jycun96eDnBHHG8cIQYwqEzYdQd5uvGpKgHWYufz8Dc"
+    },
+    {
+      "season": 2017,
+      "sheetId": "1I3pa3N8f9041aATqdH6Hr4qb2wexfx6JXFU4GsUs_UA"
+    },
+    {
+      "season": 2018,
+      "sheetId": "1BRYl3qeBE1moq2Ddd05vwhF9B8K4_d7rJ9KgZHwDnz8"
+    },
+    {
+      "season": 2019,
+      "sheetId": "1AJqNwoALKmGZV3_uhzGayMZB5sVJ5KLNJQjOTVmrV6E"
+    },
+    {
+      "season": 2020,
+      "sheetId": "1z56n2za9R8llZkBkLGEtZp7Px0d_kmEbr2zOAlSUb3U"
+    },
+    {
+      "season": 2022,
+      "sheetId": "1XrSfN3Yi0JLuszteLQdY_N2ELdfGoOzkjz2pv5fENC0"
+    },
+    {
+      "season": 2023,
+      "sheetId": "1Cpf2HVNINYO12VRdWP1uf7ZMlTJUXCEsUgOoAXE1ofs"
+    }
+  ]
 }

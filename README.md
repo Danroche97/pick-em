@@ -15,6 +15,7 @@ The app runs the whole pool. Nobody needs to open the Google Sheet any more: it'
 - **Standings:** the leaderboard, the season in thirds, week by week, bragging rights, the preseason playoff picks (scored live from ESPN's seeds), and a **Sheet check** listing every week where the sheet's hand-typed total differs from the app's. The app's score is official (decided Dec 2026).
 - **Preseason:** everyone's division-winner and wild-card picks (from the Standings tab), each with its live chance from ESPN's Football Power Index, plus each person's expected bonus points.
 - **Survivor:** the survivor pool, worked out from ESPN results.
+- **History:** every season on record (2015 on, from the old sheets) plus this one so far: champions, the all-time table, records (best and worst weeks, streaks, mortal lock runs, biggest upsets called), how the group does when it agrees, teams, and a page for each person with their finishes and head-to-head record.
 - **Rules:** scoring and how picks work.
 
 ## Setup (once, about 10 minutes)
@@ -54,5 +55,6 @@ A pick is "TEAM -3.5" / "TEAM +3.5" (against the spread) or "TEAM ML" / just "TE
 - `NODE_USE_ENV_PROXY=1 node tools/import-sheet.mjs` refreshes `data/2026.json` from the sheet and ESPN (the archive and the read-only fallback). It never saves a pick for a game that hasn't kicked off.
 - `data/schedule.json` (every kickoff, from ESPN) is refreshed daily by the **Update schedule** Action. The sheet's script uses it as a backup when Google can't reach ESPN.
 - `node tools/audit.mjs [--colors]` checks the sheet's hand scoring against the app's: mistyped results, picks with the wrong sign, more than one bold pick in a week, and every total that differs.
-- `node tests/scoring.test.js` runs the scoring tests.
+- `node tests/scoring.test.js` and `node tests/history.test.js` run the tests.
+- Old seasons: list each season's sheet under `history` in `config.json` (shared "anyone with the link can view"), then `NODE_USE_ENV_PROXY=1 node tools/import-history.mjs -v` rebuilds `data/history.json`. It prints any pick it can't read. Champions and points come from each sheet's standings tab; who was right is checked against ESPN.
 - Bump `VERSION` in `sw.js` whenever the app's code changes.

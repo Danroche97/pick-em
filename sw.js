@@ -1,6 +1,6 @@
 // Offline support for the pick 'em app. Bump VERSION when you change app files so phones pick up the update.
-const VERSION = 'pk-v9';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scoring.js', 'config.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
+const VERSION = 'pk-v10';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scoring.js', 'history.js', 'config.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(s => new Request(s, {cache: 'reload'})))).then(() => self.skipWaiting()));

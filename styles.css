@@ -39,7 +39,7 @@ header p{margin:2px 0 0;opacity:.85;font-size:15px}
 main{max-width:900px;margin:auto;padding:4px max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left));outline:0}
 
 nav#tabs{position:fixed;inset:auto 0 0 0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:var(--safe-b);z-index:5}
-nav#tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;text-decoration:none;font-size:13px;font-weight:600;color:var(--mute);min-height:56px}
+nav#tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;text-decoration:none;font-size:12px;font-weight:600;color:var(--mute);min-height:56px;min-width:0;letter-spacing:-.01em}
 nav#tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 nav#tabs a[aria-current]{color:light-dark(#b26b00,var(--gold))}
 
