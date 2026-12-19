@@ -208,6 +208,7 @@ function playoffBonus(){
 }
 
 /* ---------- views ---------- */
+const sheetLink = (txt = 'Open the Google Sheet') => S.cfg.sheetId ? `<a href="https://docs.google.com/spreadsheets/d/${esc(S.cfg.sheetId)}/edit" target="_blank" rel="noopener">${txt} ↗</a>` : '';
 const VIEWS = {preseason: viewPreseason, picks: viewPicks, weeks: viewWeeks, standings: viewStandings, survivor: viewSurvivor, rules: viewRules, me: viewMe, commish: viewCommish, history: viewHistory};
 function render(){
   if (!S.cfg || !S.weeks) return;
@@ -265,6 +266,7 @@ function viewPicks(arg){
     if (g.round && g.round !== round){ round = g.round; h += `<h3 class="round">${esc(round)}</h3>`; }
     h += gameCard(w, i);
   });
+  if (S.cfg.sheetId) h += `<p class="small mute sheetnote">Every pick is saved in the Google Sheet too, and you can make picks there instead if you like. ${sheetLink()}</p>`;
   return h;
 }
 // when a week's lines post: Wednesday at noon ET, or 24 hours before kickoff in a week that starts on a Wednesday
@@ -519,7 +521,10 @@ function viewRules(){
   <div class="card"><h3>Survivor</h3><p>Pick one team to win each week. Lose, or miss a week, and you're out. You can use each team only once.</p>
   <p>If everyone still alive loses in the same week, that week is skipped and nobody's out. The teams picked that week are still used up.</p></div>
   <div class="card"><h3>Lines</h3><p>Lines post on their own every Wednesday at noon ET for that week's games (or 24 hours before the first kickoff, when a week starts on a Wednesday). If ESPN has no line on a game at noon, it gets one as soon as ESPN posts it, before kickoff. A line never changes once it's posted, unless the commish fixes a mistake before that game kicks off.</p>
-  <p>Scores come from ESPN, and the app does the scoring, so there's nothing to grade by hand.</p></div>`;
+  <p>Scores come from ESPN, and the app does the scoring.</p></div>
+  <div class="card"><h3>The sheet</h3><p>The Google Sheet is the official record. Every pick made in the app is saved into your column there (bold = mortal lock), and final scores go in the Results column, so anyone can check the math by hand.</p>
+  <p>You can also type your picks straight into the sheet, the old way. The app picks them up. The sheet can't lock at kickoff, so a pick typed there after its game started gets a note on the cell saying when, for the commish to check. Picks typed in the sheet can be seen by anyone who opens it.</p>
+  <p>${sheetLink()}</p></div>`;
 }
 
 function viewMe(){
@@ -671,6 +676,7 @@ function viewCommish(arg){
       <button class="btn" type="submit">Add adjustment</button></form></div>`;
   h += `<div class="card"><h3>Reset a PIN</h3><form class="resetform"><label>Name<select name="n">${ns.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
     <button class="btn" type="submit">Reset PIN</button></form><p class="small mute">They choose a new PIN the next time they pick their name.</p></div>
+    <p class="small">${sheetLink()}</p>
     <p class="small"><button class="link" data-act="adminout">Forget the commish code on this phone</button></p>`;
   return h;
 }

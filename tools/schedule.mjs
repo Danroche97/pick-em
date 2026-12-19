@@ -2,7 +2,8 @@
 // Writes data/schedule.json: every game's kickoff for the season from ESPN. Weeks 1-18 are the regular
 // season; 19 Wild Card, 20 Divisional, 21 Conference, 22 Super Bowl.
 // The sheet's Apps Script uses it as a backup when it can't reach ESPN itself, to know when each game
-// kicks off (picks lock and become visible then). The "Update schedule" Action runs this daily.
+// kicks off (picks lock and become visible then), and to write each final score into the week's Results column.
+// The "Update schedule" Action runs this daily, and the "Post lines" Action every few hours from Thursday to Sunday.
 //
 //   NODE_USE_ENV_PROXY=1 node tools/schedule.mjs [--season 2026]
 import fs from 'node:fs';
@@ -26,7 +27,8 @@ for (const j of jobs){
     const c = e.competitions[0], a = c.competitors.find(x => x.homeAway === 'away'), h = c.competitors.find(x => x.homeAway === 'home');
     const away = S.team(a.team.abbreviation), home = S.team(h.team.abbreviation);
     if (!real(away) || !real(home)) continue;   // playoff slots not decided yet (TBD)
-    games.push({week: j.week, away, home, kickoff: e.date});
+    const done = c.status.type.completed;
+    games.push({week: j.week, away, home, kickoff: e.date, ...(done ? {as: +a.score, hs: +h.score} : {})});
   }
 }
 if (games.length < 250) throw new Error(`Only ${games.length} games found; not overwriting the schedule`);

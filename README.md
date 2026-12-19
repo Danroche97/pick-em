@@ -2,7 +2,7 @@
 
 A phone app for our NFL pick 'em, served by GitHub Pages at `https://danroche97.github.io/pick-em/`. It's a web app that installs to the home screen (iPhone: Safari → Share → Add to Home Screen; Android: Chrome → ⋮ → Install app), so there's no App Store and nothing to pay for. Plain HTML and JavaScript, no build step.
 
-The app runs the whole pool. Nobody needs to open the Google Sheet any more: it's the app's database behind the scenes, run by its Apps Script.
+The app is the main way to make picks, and the Google Sheet stays the official record: every app pick is saved into it, final scores are filled into each week's Results column, and anyone who prefers can still type picks straight into the sheet (the app reads them). A pick typed into the sheet after its game kicked off gets a note on the cell saying when. For that, the sheet must be shared as "Anyone with the link: Editor".
 
 - **Lines post by themselves** every Wednesday at noon ET, or 24 hours before the first kickoff in a week that starts with a Wednesday game (from Week 16 of 2026, `appLinesFrom` in `config.json`): the **Post lines** Action saves ESPN's line (DraftKings) for each of that week's games to `data/lines/<season>.json`, and the script copies them into that week's tab the next time anyone opens the app. A game with no line at noon gets one as soon as ESPN has it, before kickoff. A posted line never changes.
 - Picks are saved into each person's column (bold = mortal lock). Everything is scored from ESPN's final scores.

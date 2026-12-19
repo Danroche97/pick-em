@@ -1,8 +1,10 @@
 /**
  * Pick 'Em app ↔ the pick 'em Google Sheet.
  *
- * The sheet is the app's database: nobody needs to open it. The app reads the "Week N" and "Playoffs"
- * tabs and writes each person's picks into their own column (bold = mortal lock).
+ * The sheet is the official record. The app reads the "Week N" and "Playoffs" tabs and writes each person's
+ * picks into their own column (bold = mortal lock). Anyone who'd rather can still type picks straight into the
+ * sheet: the app reads them too. A pick typed after its game kicked off gets a note saying so (see onEdit).
+ * Final scores are filled into each week's Results column from the app's schedule file.
  *
  * Lines: every Wednesday at noon ET a GitHub Action saves ESPN's line for each game of the week to
  * data/lines/<season>.json on the app's site. This script copies them into that week's tab (the empty
@@ -128,8 +130,26 @@ function readTabCached_(t, fresh) {
   try { c.put(k, JSON.stringify(d), done ? 21600 : 120); } catch (err) {}
   return d;
 }
+// Typing in a tab clears its cached copy, and a pick typed into the sheet after that game kicked off gets a note
+// saying when, and what was there before, so the commish can check it. (Picks made in the app can't be late.)
 function onEdit(e) {
   try { CacheService.getScriptCache().remove('tab:' + e.range.getSheet().getSheetId()); } catch (err) {}
+  try {
+    if (e.range.getNumRows() !== 1 || e.range.getNumColumns() !== 1) return;
+    const t = tabs_().find(x => x.sh.getSheetId() === e.range.getSheet().getSheetId());
+    if (!t) return;
+    const hit = CacheService.getScriptCache().get('schedule');
+    if (!hit) return;
+    const d = readTab_(t), col = e.range.getColumn() - 1, name = d.names.find(n => d.cols[n] === col);
+    const g = name && d.games.find(x => x.r === e.range.getRow());
+    if (!g) return;
+    const sched = JSON.parse(hit).filter(x => x.week === t.week || (t.post && x.week > 18));
+    const k = sched.find(x => (x.away === g.away && x.home === g.home) || (x.away === g.home && x.home === g.away));
+    if (!k || Date.now() < Date.parse(k.kickoff)) return;
+    const when = Utilities.formatDate(new Date(), 'America/New_York', 'EEE MMM d h:mm a');
+    const was = e.oldValue == null ? '(blank)' : '"' + e.oldValue + '"';
+    e.range.setNote(((e.range.getNote() || '') + '\nChanged in the sheet after kickoff, ' + when + ' ET. Was ' + was + '.').trim());
+  } catch (err) {}
 }
 
 /* ---------- posting lines into the tabs ---------- */
@@ -212,6 +232,31 @@ function sync_() {
     c.put('synced', sig, 21600);
   } finally { lk.releaseLock(); }
 }
+// Writes each final score into the Results column ("27-20 KC"), for any game whose Results cell is blank.
+function results_() {
+  const finals = schedule_().filter(x => x.as != null);
+  const c = CacheService.getScriptCache(), sig = 'r' + finals.length;
+  if (!finals.length || c.get('results') === sig) return;
+  const lk = LockService.getScriptLock();
+  if (!lk.tryLock(5000)) return;
+  try {
+    tabs_().forEach(t => {
+      const d = readTab_(t);
+      if (!d.games.length) return;
+      const resCol = Math.min.apply(null, d.names.map(n => d.cols[n]));    // 1-based column of Results = first name column (0-based)
+      let n = 0;
+      d.games.forEach(g => {
+        if (String(g.sheetResult || '').trim()) return;
+        const f = finals.find(x => (t.post ? x.week > 18 : x.week === t.week) && ((x.away === g.away && x.home === g.home) || (x.away === g.home && x.home === g.away)));
+        if (!f) return;
+        const text = f.as === f.hs ? f.as + '-' + f.hs + ' TIE' : Math.max(f.as, f.hs) + '-' + Math.min(f.as, f.hs) + ' ' + (f.as > f.hs ? f.away : f.home);
+        t.sh.getRange(g.r, resCol).setNumberFormat('@').setValue(text); n++;
+      });
+      if (n) CacheService.getScriptCache().remove(tabKey_(t));
+    });
+    c.put('results', sig, 21600);
+  } finally { lk.releaseLock(); }
+}
 function syncNow() { CacheService.getScriptCache().removeAll(['synced', 'lines']); sync_(); }   // run by hand from the editor if needed
 
 /* ---------- commish adjustments ---------- */
@@ -258,13 +303,14 @@ function season_(me, fresh) {
   });
   const pins = {};
   Object.keys(props_().getProperties()).forEach(k => { if (k.indexOf('pin:') === 0) pins[k.slice(4)] = true; });
-  return {ok: true, season: SEASON, now: new Date().toISOString(), weeks: out, pinSet: pins, adjustments: adjustments_(),
+  return {ok: true, season: SEASON, now: new Date().toISOString(), weeks: out, pinSet: pins, adjustments: adjustments_(), sheetUrl: SpreadsheetApp.getActive().getUrl(),
     posted: Object.keys(lines_().weeks || {}).map(Number)};
 }
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
   try { sync_(); } catch (err) { console.warn(err); }
+  try { results_(); } catch (err) { console.warn(err); }
   const me = p.name && auth_(p.name, p.pin) ? p.name : null;
   const res = season_(me, p.fresh === '1');
   res.me = me;
