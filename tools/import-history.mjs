@@ -59,7 +59,7 @@ function teamsIn(text){
 
 /* ---------- people ---------- */
 const PEOPLE = {zack: 'Zack', ryan: 'Ryan', nick: 'Nick', nich: 'Nick', nichy: 'Nick', mike: 'Mike', trash: 'Mike', tom: 'Tom',
-  jonathan: 'Jonathan', jsulls: 'Jonathan', dan: 'Dan', paul: 'Paul', dj: 'DJ', dr: 'DR', jerry: 'Jerry', will: 'Will', clark: 'Clark',
+  jonathan: 'Jonathan', jsulls: 'Jonathan', dan: 'Dan', paul: 'Paul', dj: 'DJ', dr: 'DR', jerry: 'Jerry', will: 'Will', clark: 'Tom', clarko: 'Tom',
   'aj green': 'Nick'};
 const person = s => PEOPLE[norm(String(s).replace(/\(.*?\)/g, '')).trim()] || null;
 
