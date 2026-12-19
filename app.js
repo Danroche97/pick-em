@@ -377,7 +377,7 @@ function viewStandings(){
     const hi = Math.max(...vals.filter(v => v !== '')), lo = Math.min(...vals.filter(v => v !== ''));
     h += `<tr><th><a href="#weeks/${w.week}">${w.week > 18 ? 'PO' : w.week}</a>${fin ? '' : '*'}</th>${vals.map(v => `<td class="${fin && v === hi ? 'hi' : fin && v === lo ? 'lo' : ''}">${v}</td>`).join('')}</tr>`;
   }
-  h += `</tbody></table></div><p class="small mute">Gold = week's best, grey = week's worst. * = week still going.</p>`;
+  h += `</tbody></table></div><p class="small mute">Green = week's best, red = week's worst. * = week still going.</p>`;
   // fun facts
   const best = rows.filter(r => r.best).sort((a, b) => b.best.total - a.best.total)[0];
   const locks = [...rows].sort((a, b) => b.lockPts - a.lockPts), dogs = [...rows].sort((a, b) => b.dog - a.dog);
