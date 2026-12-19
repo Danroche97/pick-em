@@ -39,8 +39,8 @@ for (const t of list){
     return {...g, away, home, fav: L.fav, line: L.line, espnId: e?.id || null, kickoff: e?.kickoff || null,
       awayScore: e ? (e.away === away ? e.awayScore : e.homeScore) : null, homeScore: e ? (e.away === away ? e.homeScore : e.awayScore) : null};
   });
-  // Early picks stay private: the archive never holds a pick for a game that hasn't kicked off.
-  const now = Date.now();
+  // With hidePicks on, early picks stay private: the archive never holds a pick for a game that hasn't kicked off.
+  const now = CFG.hidePicks ? Date.now() : Infinity;
   for (const n of Object.keys(wk.picks)) wk.picks[n] = wk.picks[n].map((p, i) =>
     games[i].kickoff && Date.parse(games[i].kickoff) > now && p.text ? {text: '', lock: false, mark: null} : p);
   out.weeks.push({week: w, games, picks: wk.picks, sheet: wk.sheet});

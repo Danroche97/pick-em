@@ -140,6 +140,7 @@ const cell = (w, n, i) => (w.picks?.[n] || [])[i] || {text: ''};
 function result(w, n, i){
   const g = w.games[i], c = cell(w, n, i);
   if (c.hidden) return {outcome: 'hidden', pts: 0};
+  if (!g.started && !g.final) return {outcome: 'open', pts: 0};
   const r = Sc.scorePick(c.text, !!c.lock, {...g, final: g.final});
   if (r.outcome === 'pending' && g.started && g.awayScore != null){
     const p = Sc.scorePick(c.text, !!c.lock, {...g, final: true});
@@ -254,7 +255,7 @@ function badge(r, lock){
 function viewPicks(arg){
   const wk = +arg || currentWeek(), w = S.weeks.find(x => x.week === wk);
   let h = weekNav('picks', wk);
-  if (!S.me) h += `<div class="card notice"><b>Who are you?</b><p class="small">Pick your name to make picks. Everyone's picks show up once each game kicks off.</p><a class="btn" href="#me">Pick my name</a></div>`;
+  if (!S.me) h += `<div class="card notice"><b>Who are you?</b><p class="small">Pick your name to make picks. ${S.cfg.hidePicks ? 'Everyone\'s picks show up once each game kicks off.' : 'Everyone\'s picks show on each game.'}</p><a class="btn" href="#me">Pick my name</a></div>`;
   else if (S.live && !S.pin) h += `<div class="card notice"><b>Enter your PIN</b><p class="small">Your PIN keeps your picks yours.</p><a class="btn" href="#me">Enter PIN</a></div>`;
   if (!S.live) h += `<p class="small mute">Can't reach the server right now, so picks can't be saved. This is the last saved copy.</p>`;
   if (!w || !w.games?.length) return h + `<p class="empty">No lines for ${wk > 18 ? 'the playoffs' : 'Week ' + wk} yet. ${nextPost(wk)}</p>`;
@@ -305,7 +306,7 @@ function gameCard(w, i){
     const r = result(w, S.me, i);
     h += `<div class="mine"><span>${c.text ? `You: <b>${c.lock ? '🔒 ' : ''}${esc(c.text)}</b>` : g.started ? 'You: <b>L</b> (no pick)' : 'No pick yet'}</span>${badge(r, c.lock)}</div>`;
   }
-  h += g.started ? everyone(w, i) : pickedCount(w, i);
+  h += g.started || !S.cfg.hidePicks ? everyone(w, i) : pickedCount(w, i);
   return h + `</article>`;
 }
 function pickedCount(w, i){
@@ -317,7 +318,7 @@ function everyone(w, i){
   const rows = names().map(n => {
     const c = cell(w, n, i), r = result(w, n, i), p = Sc.parsePick(c.text, g);
     if (p?.team) tally[p.team] = (tally[p.team] || 0) + 1;
-    return `<li class="${n === S.me ? 'me' : ''}"><span>${esc(n)}</span><span class="${c.lock ? 'b' : ''}">${c.lock ? '🔒 ' : ''}${esc(c.text || 'L')}</span>${badge(r, c.lock)}</li>`;
+    return `<li class="${n === S.me ? 'me' : ''}"><span>${esc(n)}</span><span class="${c.lock ? 'b' : ''}${c.text || g.started ? '' : ' mute'}">${c.lock ? '🔒 ' : ''}${esc(c.hidden ? 'picked' : c.text || (g.started ? 'L' : 'no pick yet'))}</span>${badge(r, c.lock)}</li>`;
   }).join('');
   const t = [g.away, g.home].map(x => `${tally[x] || 0} on ${x}`).join(' · ');
   return `<details class="all"><summary class="small">Everyone's picks <span class="mute">(${t})</span></summary><ul class="plist">${rows}</ul></details>`;
@@ -351,7 +352,7 @@ function viewWeeks(arg){
     if (diff.length) h += row('Sheet says', n => diff.includes(n) ? `<span class="warn">${esc(w.sheet.total[n])}</span>` : '', 'tot');
   }
   h += `</tbody></table></div>`;
-  if (!fin) h += `<p class="small mute">Totals count finished games only. ✓ means picked, shown once that game kicks off.</p>`;
+  if (!fin) h += `<p class="small mute">Totals count finished games only.${S.cfg.hidePicks ? ' ✓ means picked, shown once that game kicks off.' : ''}</p>`;
   return h;
 }
 
@@ -505,7 +506,7 @@ function viewRules(){
   <p>For each game, pick one:</p><ul><li><b>A side against the spread</b>, like <i>SEA -3.5</i> or <i>NE +3.5</i>. Right if that team covers.</li>
   <li><b>A team straight up</b> (<i>ML</i>). Right if that team wins. Riskier on the underdog, so it pays more.</li></ul>
   <p>You can change a pick until that game kicks off. After kickoff it's locked. <b>No pick by kickoff is an automatic L.</b></p>
-  <p>Nobody sees anyone else's pick on a game until it kicks off.</p></div>
+  <p>${S.cfg.hidePicks ? 'Nobody sees anyone else\'s pick on a game until it kicks off.' : 'Everyone can see everyone\'s picks, before and after kickoff.'}</p></div>
   <div class="card"><h3>Points</h3><table class="tbl"><thead><tr><th></th><th>Pick</th><th>🔒 Lock</th></tr></thead><tbody>
   <tr><td><span class="dot o-dog"></span>Underdog wins straight up</td><td>${P.reg.dog}</td><td>${P.lock.dog}</td></tr>
   <tr><td><span class="dot o-ats"></span>Covers the spread</td><td>${P.reg.ats}</td><td>${P.lock.ats}</td></tr>

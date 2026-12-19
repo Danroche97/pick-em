@@ -26,7 +26,8 @@
  *  - Only you can change your picks (your name + your PIN).
  *  - A pick can't be made, changed or cleared once that game has kicked off.
  *  - One mortal lock a week. Moving it is fine until the game it's on kicks off; after that it's set.
- *  - Nobody sees anyone else's pick (or lock) on a game until that game kicks off.
+ *  - Everyone sees everyone's picks. With "hidePicks": true in the app's config.json, nobody sees anyone else's
+ *    pick (or lock) on a game until that game kicks off.
  * PINs are kept in this script's private storage (Project Settings → Script properties), never in the
  * sheet. The first time someone picks their name in the app, they choose their PIN.
  */
@@ -163,6 +164,7 @@ function fetchJson_(url, key, secs) {
   return JSON.parse(txt);
 }
 function lines_() { try { return fetchJson_(LINES_URL, 'lines', 300); } catch (err) { return {weeks: {}}; } }
+function hidePicks_() { try { return fetchJson_(CONFIG_URL, 'config', 3600).hidePicks === true; } catch (err) { return false; } }
 function players_() { try { return fetchJson_(CONFIG_URL, 'config', 3600).players || []; } catch (err) { return []; } }
 
 const kickText_ = iso => Utilities.formatDate(new Date(iso), 'America/New_York', 'EEE h:mma').toUpperCase();
@@ -285,7 +287,7 @@ function auth_(name, pin) {
 
 /* ---------- web app ---------- */
 function season_(me, fresh) {
-  const out = [];
+  const out = [], hide = hidePicks_();
   tabs_().forEach(t => {
     const d = readTabCached_(t, fresh);
     if (!d.games.length) { out.push({week: t.week, label: t.label, post: t.post, names: d.names, games: [], picks: {}}); return; }
@@ -293,7 +295,7 @@ function season_(me, fresh) {
     const picks = {};
     d.names.forEach(n => {
       picks[n] = d.picks[n].map((p, i) => {
-        if (d.games[i].started || n === me) return p;
+        if (!hide || d.games[i].started || n === me) return p;
         return p.text ? {hidden: true} : {text: ''};      // shows "picked" without giving the pick (or the lock) away
       });
     });

@@ -10,7 +10,7 @@ The app is the main way to make picks, and the Google Sheet stays the official r
 
 ## Screens
 
-- **Picks:** this week's games. Make or change your pick and your mortal lock until each game kicks off. Once a game starts you see everyone's pick on it, with points live.
+- **Picks:** this week's games. Make or change your pick and your mortal lock until each game kicks off. Everyone's picks show on each game (set `"hidePicks": true` in `config.json` to hide them until kickoff), with points live once it starts.
 - **Weeks:** any week as a grid, coloured like the sheet (red = underdog won, blue = covered, yellow = favorite won, 🔒 = lock), with totals.
 - **Standings:** the leaderboard, the season in thirds, week by week, bragging rights, the preseason playoff picks (scored live from ESPN's seeds), and a **Sheet check** listing every week where the sheet's hand-typed total differs from the app's. The app's score is official (decided Dec 2026).
 - **Preseason:** everyone's division-winner and wild-card picks (from the Standings tab), each with its live chance from ESPN's Football Power Index, plus each person's expected bonus points.
@@ -32,7 +32,7 @@ Until step 1 is done, the app is read-only and shows the saved copy in `data/202
 - Only you can change your picks (name + PIN).
 - No picking, changing or clearing a pick once that game kicks off (ESPN's kickoff time).
 - One mortal lock a week (one per round in the playoffs). You can move it until the game it's on kicks off.
-- Nobody sees anyone else's pick (or lock) on a game until it kicks off.
+- Everyone sees everyone's picks. With `"hidePicks": true` in `config.json`, nobody sees anyone else's pick (or lock) on a game until it kicks off. The script reads the setting within the hour; no redeploy needed.
 - No pick by kickoff is an automatic L (0 points, no lock penalty).
 
 ## Scoring
@@ -52,7 +52,7 @@ A pick is "TEAM -3.5" / "TEAM +3.5" (against the spread) or "TEAM ML" / just "TE
   `{"week": 8, "name": "Jerry", "pts": -4, "note": "Kept the sheet's score"}`
 - Lines: `tools/post-lines.mjs` (run by `.github/workflows/lines.yml` every half hour on Tuesdays and Wednesdays, posting once the week's post time from `postAt` in `scoring.js` has passed, and every 3 hours Thursday to Sunday to fill in missing lines). Run the **Post lines** Action by hand with "force" ticked to post the next week now. The script fills the empty "Week N" template tab (and, in the playoffs, the rows under each round's heading in the "Playoffs" tab), adding rows if a week has more games than the template. If a tab is missing, add it like the others.
 - If lines don't show up: in the Apps Script editor, run `syncNow`, or use "Get lines from ESPN now" on the Commish page.
-- `NODE_USE_ENV_PROXY=1 node tools/import-sheet.mjs` refreshes `data/2026.json` from the sheet and ESPN (the archive and the read-only fallback). It never saves a pick for a game that hasn't kicked off.
+- `NODE_USE_ENV_PROXY=1 node tools/import-sheet.mjs` refreshes `data/2026.json` from the sheet and ESPN (the archive and the read-only fallback). With `hidePicks` on, it never saves a pick for a game that hasn't kicked off.
 - `data/schedule.json` (every kickoff, from ESPN) is refreshed daily by the **Update schedule** Action. The sheet's script uses it as a backup when Google can't reach ESPN.
 - `node tools/audit.mjs [--colors]` checks the sheet's hand scoring against the app's: mistyped results, picks with the wrong sign, more than one bold pick in a week, and every total that differs.
 - `node tests/scoring.test.js` and `node tests/history.test.js` run the tests.

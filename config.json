@@ -31,6 +31,7 @@
   ],
   "survivorChampion": "DR",
   "appLinesFrom": 16,
+  "hidePicks": false,
   "history": [
     {
       "season": 2015,
