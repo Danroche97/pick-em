@@ -73,5 +73,15 @@
       "season": 2025,
       "sheetId": "1C2n-XBX16V6Gm3KSyILRpY_foav6PBPRJ48RdHlQwtc"
     }
-  ]
+  ],
+  "historyNotes": {
+    "2021": {
+      "where": "Yahoo Pick'em",
+      "teams": 8,
+      "champion": null,
+      "finishes": {
+        "Zack": 2
+      }
+    }
+  }
 }

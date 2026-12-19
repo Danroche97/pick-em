@@ -582,10 +582,17 @@ function viewHistory(arg){
     `<a href="#history/${encodeURIComponent(p.n)}" class="chip"${who?.n === p.n ? ' aria-current="page"' : ''}>${esc(p.n)}</a>`).join('')}</div>`;
   if (who) return chips + personCard(H, who);
   const R = H.records, fact = (label, big, line) => `<div class="card"><span class="small mute">${label}</span><b>${big}</b>${line}</div>`;
-  let h = chips + `<h2>History</h2><p class="small mute">${first}–${S.cfg.season} from the old sheets${missing.length ? ` (no sheet for ${missing.join(', ')})` : ''}. Through 2018 every pick was straight up for a point; lines and mortal locks came in 2019. Points and champions are each year's own sheet totals, bonus points included. Who was right is checked against ESPN's final scores.</p>`;
+  let h = chips + `<h2>History</h2><p class="small mute">${first}–${S.cfg.season} from the old sheets${missing.length ? ` (no sheet for ${missing.join(', ')}${S.cfg.historyNotes?.[2021] && missing.includes(2021) ? '; 2021 was played on Yahoo' : ''})` : ''}. Through 2018 every pick was straight up for a point; lines and mortal locks came in 2019. Points and champions are each year's own sheet totals, bonus points included. Who was right is checked against ESPN's final scores.</p>`;
   // trophy case
   h += `<h2>Champions</h2><div class="tablewrap"><table class="tbl"><thead><tr><th>Year</th><th>Champion</th><th>Pts</th><th>Runner-up</th></tr></thead><tbody>`;
-  for (const c of [...H.champions].reverse()){
+  // seasons with no sheet but something on record (config.json → historyNotes), e.g. 2021 on Yahoo
+  const notes = Object.entries(S.cfg.historyNotes || {}).map(([y, n]) => ({season: +y, note: n}));
+  for (const c of [...H.champions, ...notes].sort((a, b) => b.season - a.season)){
+    if (c.note){
+      const f = Object.entries(c.note.finishes || {}).map(([n, k]) => `${esc(n)} ${ord(k)}`).join(', ');
+      h += `<tr><td>${c.season}</td><td>${c.note.champion ? `🏆 <b>${esc(c.note.champion)}</b>` : '<i class="mute">not on record</i>'}</td><td></td><td class="small">${esc(c.note.where || '')}${c.note.teams ? `, ${c.note.teams} teams` : ''}${f ? ` · ${f}` : ''}</td></tr>`;
+      continue;
+    }
     const ru = c.rows.find(r => r.rank > 1);
     h += c.live ? `<tr><td>${c.season}</td><td><i>${esc(c.rows[0]?.n || '')} leads</i></td><td>${c.rows[0]?.total ?? ''}</td><td class="mute">in progress</td></tr>`
       : `<tr><td>${c.season}</td><td>🏆 <b>${c.champ.map(esc).join(' & ')}</b></td><td>${c.rows[0].total}</td><td>${ru ? `${esc(ru.n)} <span class="mute">−${c.rows[0].total - ru.total}</span>` : ''}</td></tr>`;
