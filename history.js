@@ -149,8 +149,23 @@
         blowout: by(champions.filter(c => !c.live), c => c.margin).slice(0, 3),
         photo: by(champions.filter(c => !c.live && c.rows.length > 1), c => c.margin, 1).slice(0, 3),
       },
+      survivor: survivorStats(seasons),
       crowd, teams: Object.entries(teamAll).map(([t, v]) => ({t, ...v, pct: v.W + v.L ? v.W / (v.W + v.L) : 0})).sort((a, b) => b.n - a.n),
     };
+  }
+
+  // Survivor seasons → [{season, winner:[names], runs:[{n, weeks, last, out}] longest first}], plus titles per person
+  function survivorStats(seasons){
+    const years = seasons.filter(s => s.survivor && Object.keys(s.survivor.picks || {}).length).map(s => {
+      const runs = Object.entries(s.survivor.picks).map(([n, ps]) => {
+        const last = ps[ps.length - 1];
+        return {n, weeks: ps.length ? last.w : 0, last: last ? last.team : '', out: !s.survivor.winner.includes(n)};
+      }).sort((a, b) => b.weeks - a.weeks || a.n.localeCompare(b.n));
+      return {season: s.season, winner: s.survivor.winner || [], runs, live: !!s.live};
+    });
+    const titles = {};
+    for (const y of years) for (const n of y.winner) titles[n] = (titles[n] || 0) + 1;
+    return {years, titles};
   }
 
   // The current season (the app's weeks) → the same shape as a history.json season, finished games only.

@@ -59,7 +59,7 @@ function teamsIn(text){
 
 /* ---------- people ---------- */
 const PEOPLE = {zack: 'Zack', ryan: 'Ryan', nick: 'Nick', nich: 'Nick', nichy: 'Nick', mike: 'Mike', trash: 'Mike', tom: 'Tom',
-  jonathan: 'Jonathan', jsulls: 'Jonathan', dan: 'Dan', paul: 'Paul', dj: 'DJ', dr: 'DR', jerry: 'Jerry', will: 'Will', clark: 'Tom', clarko: 'Tom',
+  jonathan: 'Jonathan', jsulls: 'Jonathan', dan: 'Dan', paul: 'Paul', dj: 'DJ', dr: 'DR', jerry: 'Jerry', will: 'Will', clark: 'Tom', clarko: 'Tom', ds: 'Dan', shelly: 'Shelly', big: 'Big',
   'aj green': 'Nick'};
 const person = s => PEOPLE[norm(String(s).replace(/\(.*?\)/g, '')).trim()] || null;
 
@@ -175,6 +175,33 @@ function readStandings(g){
     lockRecord: lockRec ? Object.fromEntries(cols.map(([i, n]) => [n, (lockRec[i]?.v || '').trim()]).filter(([, v]) => /^\d+-\d+$/.test(v))) : null};
 }
 
+/* ---------- survivor tab ---------- */
+// {winner:[names], picks:{name:[{w, team, out}]}}: one row per week, one column per person. "NEET" = already out,
+// "YEET" = already won; a red cell is the pick that knocked someone out. The winner is whoever the sheet marks
+// with YEET, else whoever lasted the most weeks.
+function readSurvivor(g){
+  const hi = g.findIndex(r => r.filter(c => person(c.v)).length >= 4);
+  if (hi < 0) return null;
+  const cols = g[hi].map((c, i) => [i, person(c.v)]).filter(c => c[1]);
+  const picks = {}, yeet = new Set();
+  for (const [, n] of cols) picks[n] = [];
+  for (const r of g.slice(hi + 1)){
+    const m = (r[0]?.v || '').match(/^week\s*(\d+)/i);
+    if (!m) continue;
+    for (const [i, n] of cols){
+      const v = (r[i]?.v || '').trim();
+      if (/^yeet$/i.test(v)) { yeet.add(n); continue; }
+      if (!v || /^neet$/i.test(v)) continue;
+      const teams = v.split(/[,/&]+/).map(x => teamsIn(x)[0] || S.team(x)).filter(Boolean);
+      picks[n].push({w: +m[1], team: teams.join(', '), out: !!r[i]?.bg});
+    }
+  }
+  const last = n => Math.max(0, ...picks[n].map(p => p.w));
+  const most = Math.max(...Object.keys(picks).map(last));
+  const winner = yeet.size ? [...yeet] : Object.keys(picks).filter(n => last(n) === most && most > 0);
+  return {winner, picks};
+}
+
 /* ---------- a season ---------- */
 async function season({season, sheetId}){
   let grids;
@@ -217,6 +244,8 @@ async function season({season, sheetId}){
     }
   }
   // one lock a week: if the sheet has two bold picks in a week, keep them (the sheet's call) but note it
+  const svName = Object.keys(grids).find(k => /survivor/i.test(k));
+  if (svName) out.survivor = readSurvivor(grids[svName]);
   return {out, problems, misses};
 }
 

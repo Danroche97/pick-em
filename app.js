@@ -492,6 +492,7 @@ function viewSurvivor(){
   for (const row of sv.weeks)
     h += `<tr><th>${row.week}</th>${ns.map(n => { const [c, t] = cells[row.week][n]; return `<td class="${c}">${esc(t)}</td>`; }).join('')}</tr>`;
   h += `</tbody></table></div><p class="small mute">Blue = survived the week. ✗ = knocked out. Yellow ✗ = everyone left lost that week, so the week was skipped (those teams are still used up). Faded picks came after being knocked out (for the love of the game).</p>`;
+  h += `<p class="small"><a href="#history">Past survivor winners are on the History tab →</a></p>`;
   return h;
 }
 
@@ -552,6 +553,11 @@ function histStats(){
   const rows = season();
   cur.standings = {weekly: Object.fromEntries(done.map(w => [w.week, Object.fromEntries(rows.map(r => [r.n, r.weeks[w.week]?.total ?? 0]))]))};
   const past = S.hist.seasons.filter(x => x.season < S.cfg.season);
+  const sv = S.archive?.survivor?.weeks;
+  if (sv?.length){
+    const picks = Object.fromEntries(names().map(n => [n, sv.filter(w => (w.picks[n] || '').trim()).map(w => ({w: w.week, team: w.picks[n].trim()}))]).filter(([, p]) => p.length));
+    cur.survivor = {winner: S.cfg.survivorChampion ? [S.cfg.survivorChampion] : [], picks};
+  }
   const key = past.length + ':' + cur.games.length + ':' + JSON.stringify(cur.standings.weekly).length;
   if (S.histKey !== key){ S.histKey = key; S.histData = PickemHistory.compute([...past, cur.games.length ? cur : null].filter(Boolean)); }
   return S.histData;
@@ -602,6 +608,11 @@ function viewHistory(arg){
     <h3>Rock bottom</h3><ol class="small">${R.worstWeek.map(r => `<li><b>${r.pts}</b> ${esc(r.n)}, ${wk(r.season, r.w)}</li>`).join('')}</ol></div>`;
   if (R.upsets.length) h += `<div class="card"><h3>Biggest upsets called</h3><p class="small mute">Underdogs taken straight up that won outright.</p><ol class="small">${R.upsets.map(u =>
     `<li><b>${esc(u.team)} +${u.line}</b> over ${esc(u.opp)}, ${u.score}${u.lock ? ' 🔒' : ''} · ${esc(u.n)}, ${wk(u.season, u.w)}</li>`).join('')}</ol></div>`;
+  // survivor
+  const SV = H.survivor;
+  if (SV.years.length) h += `<div class="card"><h3>Survivor</h3><ul class="plain small">${[...SV.years].reverse().map(y =>
+    `<li><b>${y.season}</b> ${y.winner.length ? `🏆 <b>${y.winner.map(esc).join(' & ')}</b>` : '<i>still going</i>'}${y.winner.length ? ` · last pick week ${Math.max(...y.runs.filter(r => y.winner.includes(r.n)).map(r => r.weeks))}` : ''}</li>`).join('')}</ul>
+    <p class="small mute">Survivor tabs start in 2023.</p></div>`;
   // the crowd
   const C = H.crowd, last = C.big.slice(-5).reverse();
   if (C.n) h += `<div class="card"><h3>When you all agree</h3><p>When at least 3 in 4 of you took the same team, that team won <b>${pc(C.W / (C.W + C.L))}</b> of the time (${C.W}-${C.L}).</p>
@@ -623,6 +634,7 @@ function personCard(H, p){
     ${p.fav ? `<div class="card"><span class="small mute">Most backed</span><b>${p.fav.t}</b>${p.fav.n} times, ${p.fav.W}-${p.fav.L}</div>` : ''}
     ${p.luckiest ? `<div class="card"><span class="small mute">Lucky charm</span><b>${p.luckiest.t}</b>${pc(p.luckiest.pct)} right (${p.luckiest.W}-${p.luckiest.L})</div>` : ''}
     ${p.kryptonite ? `<div class="card"><span class="small mute">Kryptonite</span><b>${p.kryptonite.t}</b>${pc(p.kryptonite.pct)} right (${p.kryptonite.W}-${p.kryptonite.L})</div>` : ''}
+    ${H.survivor.years.some(y => y.runs.some(r => r.n === p.n)) ? `<div class="card"><span class="small mute">Survivor</span><b>${H.survivor.titles[p.n] || 0} won</b>${H.survivor.years.filter(y => y.winner.includes(p.n)).map(y => y.season).join(', ') || `in ${H.survivor.years.filter(y => y.runs.some(r => r.n === p.n)).length} played`}</div>` : ''}
     ${p.dogWins ? `<div class="card"><span class="small mute">Upsets called</span><b>${p.dogWins}</b>underdogs that won outright (since 2019)</div>` : ''}</div>`;
   h += `<h3>Every season</h3><div class="tablewrap"><table class="tbl"><thead><tr><th>Year</th><th>Finish</th><th>Pts</th><th>Right</th></tr></thead><tbody>${[...H.champions].reverse().map(c => {
     const r = c.rows.find(x => x.n === p.n);
