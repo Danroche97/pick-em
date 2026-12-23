@@ -1,0 +1,106 @@
+{
+ "season": 2026,
+ "weeks": {
+  "16": {
+   "posted": "2026-12-23T19:42:13.406Z",
+   "games": [
+    {
+     "away": "HOU",
+     "home": "PHI",
+     "kickoff": "2026-12-25T01:15Z",
+     "line": "HOU -7"
+    },
+    {
+     "away": "GB",
+     "home": "CHI",
+     "kickoff": "2026-12-25T18:00Z",
+     "line": "CHI -3.5"
+    },
+    {
+     "away": "BUF",
+     "home": "DEN",
+     "kickoff": "2026-12-25T21:30Z",
+     "line": "BUF -3"
+    },
+    {
+     "away": "LAR",
+     "home": "SEA",
+     "kickoff": "2026-12-26T01:15Z",
+     "line": "SEA -3.5"
+    },
+    {
+     "away": "CIN",
+     "home": "IND",
+     "kickoff": "2026-12-26T21:30Z",
+     "line": "CIN -7"
+    },
+    {
+     "away": "WAS",
+     "home": "MIN",
+     "kickoff": "2026-12-27T01:00Z",
+     "line": "MIN -7"
+    },
+    {
+     "away": "TB",
+     "home": "ATL",
+     "kickoff": "2026-12-27T18:00Z",
+     "line": "TB -3"
+    },
+    {
+     "away": "LAC",
+     "home": "MIA",
+     "kickoff": "2026-12-27T18:00Z",
+     "line": "LAC -4.5"
+    },
+    {
+     "away": "ARI",
+     "home": "NO",
+     "kickoff": "2026-12-27T18:00Z",
+     "line": "NO -6"
+    },
+    {
+     "away": "NE",
+     "home": "NYJ",
+     "kickoff": "2026-12-27T18:00Z",
+     "line": "NYJ -2.5"
+    },
+    {
+     "away": "CAR",
+     "home": "PIT",
+     "kickoff": "2026-12-27T18:00Z",
+     "line": "CAR -3"
+    },
+    {
+     "away": "CLE",
+     "home": "BAL",
+     "kickoff": "2026-12-27T18:00Z",
+     "line": "BAL -3"
+    },
+    {
+     "away": "TEN",
+     "home": "LV",
+     "kickoff": "2026-12-27T21:05Z",
+     "line": "LV -3"
+    },
+    {
+     "away": "SF",
+     "home": "KC",
+     "kickoff": "2026-12-27T21:25Z",
+     "line": "SF -3"
+    },
+    {
+     "away": "JAX",
+     "home": "DAL",
+     "kickoff": "2026-12-28T01:20Z",
+     "line": "JAX -3.5"
+    },
+    {
+     "away": "NYG",
+     "home": "DET",
+     "kickoff": "2026-12-29T01:15Z",
+     "line": "DET -6"
+    }
+   ]
+  }
+ }
+}
