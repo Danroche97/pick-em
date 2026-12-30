@@ -101,6 +101,107 @@
      "line": "DET -6"
     }
    ]
+  },
+  "17": {
+   "posted": "2026-12-30T21:53:36.599Z",
+   "games": [
+    {
+     "away": "BAL",
+     "home": "CIN",
+     "kickoff": "2027-01-01T01:15Z",
+     "line": "CIN -11.5"
+    },
+    {
+     "away": "WAS",
+     "home": "JAX",
+     "kickoff": "2027-01-02T21:30Z",
+     "line": "JAX -6.5"
+    },
+    {
+     "away": "KC",
+     "home": "LAC",
+     "kickoff": "2027-01-03T01:00Z",
+     "line": "KC -7.5"
+    },
+    {
+     "away": "NO",
+     "home": "ATL",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "NO -2.5"
+    },
+    {
+     "away": "IND",
+     "home": "CLE",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "CLE -6"
+    },
+    {
+     "away": "NYG",
+     "home": "DAL",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "DAL -3"
+    },
+    {
+     "away": "PIT",
+     "home": "TEN",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "PIT -2.5"
+    },
+    {
+     "away": "BUF",
+     "home": "MIA",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "BUF -15.5"
+    },
+    {
+     "away": "MIN",
+     "home": "NYJ",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "MIN -4.5"
+    },
+    {
+     "away": "LAR",
+     "home": "TB",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "LAR -3.5"
+    },
+    {
+     "away": "SEA",
+     "home": "CAR",
+     "kickoff": "2027-01-03T18:00Z",
+     "line": "SEA -3.5"
+    },
+    {
+     "away": "LV",
+     "home": "ARI",
+     "kickoff": "2027-01-03T21:05Z",
+     "line": "LV -5.5"
+    },
+    {
+     "away": "DET",
+     "home": "CHI",
+     "kickoff": "2027-01-03T21:25Z",
+     "line": "CHI -5.5"
+    },
+    {
+     "away": "PHI",
+     "home": "SF",
+     "kickoff": "2027-01-03T21:25Z",
+     "line": "SF -16.5"
+    },
+    {
+     "away": "DEN",
+     "home": "NE",
+     "kickoff": "2027-01-04T01:20Z",
+     "line": "DEN -2.5"
+    },
+    {
+     "away": "HOU",
+     "home": "GB",
+     "kickoff": "2027-01-05T01:15Z",
+     "line": "GB -3.5"
+    }
+   ]
   }
  }
 }
